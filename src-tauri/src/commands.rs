@@ -234,9 +234,8 @@ fn provider_with_key(state: &State<AppState>) -> Result<(ProviderConfig, String)
     }
 }
 
-// -------------------------------------------------------------- Analysis --
+// ------------------------------------------------------------ Completions --
 
-#[tauri::command]
 /// Generic provider completion for the Document Studio and custom user
 /// actions: the frontend owns the prompt text, the backend owns the keys
 /// and the HTTP call. Fails with a plain message when no key is stored so
@@ -264,6 +263,9 @@ pub async fn complete_text(
     .map_err(|e| e.to_string())?
 }
 
+// -------------------------------------------------------------- Analysis --
+
+#[tauri::command]
 pub async fn analyze_content(
     text: String,
     state: State<'_, AppState>,
