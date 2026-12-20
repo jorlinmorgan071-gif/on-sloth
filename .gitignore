@@ -1,0 +1,24 @@
+node_modules
+dist
+dist-ssr
+coverage
+*.local
+
+# Rust / Tauri
+src-tauri/target
+src-tauri/gen
+
+# OS junk
+.DS_Store
+Thumbs.db
+
+# Editor
+.idea
+.vscode/*
+!.vscode/extensions.json
+
+# Env
+.env
+.env.*
+src-tauri/icons/android/
+src-tauri/icons/ios/
