@@ -8,6 +8,30 @@ use crate::providers::payload::ChatRequest;
 use crate::style::{voice_prompt, StyleSheet};
 use crate::types::VoiceStyle;
 
+/// Editorial rules applied to every humanizing/refining pass.
+///
+/// Adapted from the "humanizer" skill by Siqi Chen
+/// (github.com/blader/humanizer, v5.0.2, MIT License): protect the text
+/// first, then rewrite the staging patterns that make prose sound
+/// machine-generated.
+const HUMANIZER_RULES: &str = "\n\nHumanizer rules — protect the text first:\n\
+- Copy direct quotations exactly; no style rule applies inside a quotation.\n\
+- Keep claims, attributions, citations, names, dates, and numbers exactly.\n\
+- Preserve requests, deadlines, exceptions, and anything the reader needs to act.\n\
+- Leave the writer's conclusion intact, including its strength.\n\
+- Judge every edit by what it does for the reader; leave writing that works alone.\n\
+Then rewrite AI-sounding patterns: drop \"not X but Y\" when the negative half \
+invents a position nobody took; cut one-line closers and morals; replace \
+deep-sounding sayings with what actually happened; cut staged run-ups \
+(\"I'm thrilled to announce…\"); drop objections nobody raised; collapse \
+stacked qualifiers (\"could potentially\"); replace stock AI words (delve, \
+crucial, pivotal, robust, seamless, tapestry, testament, underscore) with \
+detail; end on the result instead of inflated significance; drop \", \
+underscoring …\" tails; use is/has instead of serves as / boasts / features; \
+no bold as decoration, headings in sentence case; remove assistant \
+greetings, flattery, offers and sign-offs; never mention that you are an AI \
+or that this is a rewrite.";
+
 /// Prompt for the document analysis step. The model is asked to answer with
 /// strict JSON matching [`AnalysisReply`](self::AnalysisReply).
 pub fn analyze_request(content: &str) -> ChatRequest {
@@ -49,6 +73,7 @@ key term exactly. Never mention that you are an AI or that this is a rewrite.",
     if !sheet.voice_profile.is_empty() {
         system.push_str(&format!("\nVoice profile: {}.", sheet.voice_profile));
     }
+    system.push_str(HUMANIZER_RULES);
     let mut user = String::from(
         "Humanize this chunk. Return ONLY the rewritten text, no commentary, \
 no markdown fences:\n\n---\n",
@@ -84,6 +109,7 @@ terms, same approximate length. Voice: {}",
             sheet.key_terms.join(", ")
         ));
     }
+    system.push_str(HUMANIZER_RULES);
     let mut user = String::from("Refine this draft. Return ONLY the refined text:\n\n---\n");
     user.push_str(&truncate_centered(draft, 24_000));
     user.push_str("\n---");
@@ -198,6 +224,27 @@ mod tests {
         sheet.tone_rules = vec!["keep sentences shorter and punchier".into()];
         sheet.voice_profile = "casual".into();
         sheet
+    }
+
+    #[test]
+    fn humanize_and_refine_prompts_carry_the_humanizer_rules() {
+        let sheet = sheet();
+        let humanize = humanize_request("Some chunk.", VoiceStyle::Casual, &sheet, None);
+        assert!(humanize.system.contains("Humanizer rules"));
+        assert!(humanize.system.contains("protect the text first"));
+        assert!(humanize.system.contains("not X but Y"));
+        let refine = refine_request("A draft.", VoiceStyle::Academic, &sheet, 2, None);
+        assert!(refine.system.contains("Humanizer rules"));
+    }
+
+    #[test]
+    fn humanize_prompt_still_carries_voice_and_terms() {
+        let sheet = sheet();
+        let req = humanize_request("Chunk text.", VoiceStyle::Casual, &sheet, None);
+        assert!(req.system.contains("Terminology sheet"));
+        assert!(req.system.contains("mycelium"));
+        assert!(req.system.contains("Tone rules"));
+        assert!(req.user.contains("Chunk text."));
     }
 
     #[test]

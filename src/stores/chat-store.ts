@@ -30,6 +30,9 @@ export interface ChatState {
   messages: ChatMessage[];
   /** True while the analysis spinner runs. */
   analyzing: boolean;
+  /** The composer draft — kept in the store so switching views keeps it. */
+  draft: string;
+  setDraft: (text: string) => void;
 
   push: (message: Omit<ChatMessage, "id" | "tsMs">) => string;
   addUserText: (text: string) => string;
@@ -52,6 +55,7 @@ function makeId(): string {
 export const useChatStore = create<ChatState>()((set, get) => ({
   messages: [],
   analyzing: false,
+  draft: "",
 
   push: (message) => {
     const id = makeId();
@@ -81,6 +85,7 @@ export const useChatStore = create<ChatState>()((set, get) => ({
     get().push({ role: "assistant", kind: "error", text: message }),
 
   setAnalyzing: (analyzing) => set({ analyzing }),
+  setDraft: (text) => set({ draft: text }),
 
   clear: () => set({ messages: [], analyzing: false }),
 }));

@@ -19,8 +19,11 @@ import {
 } from "lucide-react";
 import type { ConnectionTestResult, ProviderId, ProviderRole } from "../../types";
 import { useSettingsStore } from "../../stores/settings-store";
+import { REFINEMENT_PRESETS } from "../../lib/humanizer/presets";
 import GradientButton from "../kokonutui/gradient-button";
 import SmoothTab, { type SwipeTabItem } from "../kokonutui/smooth-tab";
+import { Switch } from "../ui/switch";
+import { useWorkspaceStore, type WorkspaceView } from "../../stores/workspace-store";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -334,6 +337,7 @@ export function SettingsDrawer({ open, onOpenChange }: SettingsDrawerProps) {
   const items: SwipeTabItem[] = [
     { id: "provider", title: "AI Provider", icon: Server, content: providerPanel },
     { id: "voices", title: "Voice profiles", content: voicesPanel },
+    { id: "workspace", title: "Workspace", content: <WorkspaceSettingsPanel /> },
   ];
 
   return (
@@ -350,5 +354,90 @@ export function SettingsDrawer({ open, onOpenChange }: SettingsDrawerProps) {
         <SmoothTab items={items} defaultTabId="provider" />
       </DialogContent>
     </Dialog>
+  );
+}
+
+
+function WorkspaceSettingsPanel() {
+  const defaultPresetId = useWorkspaceStore((s) => s.defaultPresetId);
+  const setDefaultPreset = useWorkspaceStore((s) => s.setDefaultPreset);
+  const notificationsEnabled = useWorkspaceStore((s) => s.notificationsEnabled);
+  const setNotificationsEnabled = useWorkspaceStore((s) => s.setNotificationsEnabled);
+  const view = useWorkspaceStore((s) => s.view);
+  const setView = useWorkspaceStore((s) => s.setView);
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <p className="text-sm font-medium">Default refinement preset</p>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          Applied to new Studio documents and the pre-filled preset when the app opens.
+        </p>
+        <div className="mt-2.5 flex flex-wrap gap-1.5">
+          {REFINEMENT_PRESETS.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              aria-pressed={defaultPresetId === preset.id}
+              onClick={() => setDefaultPreset(preset.id)}
+              className={cn(
+                "cursor-pointer rounded-full px-3 py-1.5 text-xs font-medium transition-colors",
+                defaultPresetId === preset.id
+                  ? "bg-primary/20 text-primary"
+                  : "text-muted-foreground hover:bg-glass hover:text-foreground",
+              )}
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <p className="text-sm font-medium">Task notifications</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Toast a message when a background action finishes or fails.
+          </p>
+        </div>
+        <Switch
+          checked={notificationsEnabled}
+          onCheckedChange={setNotificationsEnabled}
+          aria-label="Toggle task notifications"
+        />
+      </div>
+
+      <div>
+        <p className="text-sm font-medium">Startup view</p>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          Which workspace the app opens on.
+        </p>
+        <div className="mt-2.5 flex gap-1.5">
+          {(["chat", "studio"] as const).map((option) => (
+            <button
+              key={option}
+              type="button"
+              aria-pressed={view === option}
+              onClick={() => setView(option as WorkspaceView)}
+              className={cn(
+                "cursor-pointer rounded-full px-3 py-1.5 text-xs font-medium capitalize transition-colors",
+                view === option
+                  ? "bg-primary/20 text-primary"
+                  : "text-muted-foreground hover:bg-glass hover:text-foreground",
+              )}
+            >
+              {option === "chat" ? "Chat workspace" : "Document Studio"}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <p className="rounded-xl border border-dashed border-border p-3 text-xs leading-relaxed text-muted-foreground">
+        Model choice and automatic fallback live in the{" "}
+        <span className="font-medium text-foreground">AI Provider</span> tab — one
+        model per role, plus a fallback that takes over when the primary model
+        fails.
+      </p>
+    </div>
   );
 }

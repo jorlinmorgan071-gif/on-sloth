@@ -31,6 +31,10 @@ traffic is direct calls to the AI provider *you* configure.
 | **Pluggable AI hub (BYO key)** | OpenAI, Anthropic, Google Gemini, OpenRouter, or local endpoints (Ollama, LM Studio, any OpenAI-compatible server). Per-role models (analysis / humanizing / OCR / spreadsheet) with an automatic fallback model. One-click connection test. Keys are stored in the OS keychain, never in plain files. |
 | **Two-window choreography** | Setup mode is a spacious chat workspace; the moment a session starts the window morphs into a compact always-on-top glass HUD pill (status orb, live WPM, word/cell counter, timer ring, pause/resume, speed switcher, stop). |
 | **Premium welcome** | A slow, luxury-pace showcase slideshow (Embla): 8-second auto-advance, crossfade + subtle Ken Burns drift, progress pills, keyboard/swipe navigation, pause on hover — with a typewriter hero and a one-click sample essay. |
+| **Humanizer skill** | The [blader/humanizer](https://github.com/blader/humanizer) editorial rulebook (MIT) is integrated everywhere text is written: the live session prompts (Rust), the Studio pipeline, and a deterministic local refiner. Five presets — Natural, Humanized, Executive, Concise, Warm — control how strongly it applies. |
+| **Document Studio** | The "Make It Appealing" workspace: paste or drop `.txt` / `.md` / `.docx`, choose a preset and a luxury theme (Obsidian Executive, Minimal Clean, Academic Presentation, Modern Brief), and enhance into a polished document with an AI-signal meter, live themed preview, before/after compare, version history and re-runs. One-click copy + Markdown / print-ready HTML / DOCX exports. |
+| **Custom actions & background tasks** | Build reusable multi-step workflows (run a prompt, polish the draft, switch preset, navigate) with a step editor; the built-in task runner executes them in the background with live status (`queued → running → completed/failed`), progress, persistent logs, pause/cancel/retry, and toast notifications. |
+| **Browser preview** | The production web build runs outside the desktop shell too: a full in-browser mirror of the IPC surface (localStorage-backed, local pipelines) makes the app explorable — and E2E-testable — in any browser. |
 
 ## How it works
 
@@ -85,6 +89,7 @@ the tail-grace window may be attributed to the bot.
 | UI | React 19, TypeScript, Tailwind CSS v4 |
 | Components | **Kokonut UI** (particle button, magnet button, gradient button, smooth tabs, switch button, typewriter title — vendored from the registry into `src/components/kokonutui/`) · shadcn/ui-style primitives (Radix UI) · Magic UI-style shimmer button & border beam |
 | Motion & smoothness | **Motion** (`motion/react`) for springs, layout morphs and scroll-synced effects · **Lenis** smooth scrolling driven by Motion's frame loop · **Embla Carousel** (+ autoplay) for the showcase slideshow · Lucide icons |
+| Documents & E2E | **mammoth** (lazy — DOCX ingestion) · **docx** (lazy — DOCX export) · **@playwright/test** with a human-like cursor (eased bezier paths, press duration, typing cadence) |
 | State & input | Zustand · React Dropzone |
 | Input control & hooks | enigo (typing/mouse) · rdev (OS-level global input hook) |
 | Parsing | pdf-extract (PDFs) · vision-model OCR (images) |
@@ -133,6 +138,7 @@ Installers land in `src-tauri/target/release/bundle/`.
 
 ```bash
 npm test               # Vitest (frontend unit + component tests)
+npm run e2e            # Playwright against the production build (build first)
 npm run lint           # ESLint
 npm run typecheck      # tsc --noEmit
 cd src-tauri

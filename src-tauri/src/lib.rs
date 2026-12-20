@@ -39,6 +39,7 @@ pub fn run() {
             commands::has_api_key,
             commands::clear_api_key,
             commands::test_provider_connection,
+            commands::complete_text,
             // Ingestion & analysis
             commands::read_file,
             commands::ocr_image,

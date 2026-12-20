@@ -237,6 +237,33 @@ fn provider_with_key(state: &State<AppState>) -> Result<(ProviderConfig, String)
 // -------------------------------------------------------------- Analysis --
 
 #[tauri::command]
+/// Generic provider completion for the Document Studio and custom user
+/// actions: the frontend owns the prompt text, the backend owns the keys
+/// and the HTTP call. Fails with a plain message when no key is stored so
+/// the frontend can fall back to its local refinement pipeline.
+#[tauri::command]
+pub async fn complete_text(
+    provider: ProviderConfig,
+    system_prompt: String,
+    user_prompt: String,
+    role: Role,
+    max_tokens: Option<u32>,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(key) = keychain::get_api_key(provider.id.as_str()).ok().flatten() else {
+            return Err("No API key stored for this provider — save one in Settings first.".into());
+        };
+        let client = ProviderClient::new();
+        let mut request = ChatRequest::text(&system_prompt, &user_prompt);
+        request.max_tokens = max_tokens.unwrap_or(4096).clamp(64, 8192);
+        client
+            .send(&provider, &key, role, &request)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 pub async fn analyze_content(
     text: String,
     state: State<'_, AppState>,

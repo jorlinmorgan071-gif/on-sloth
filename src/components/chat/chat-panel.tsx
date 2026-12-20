@@ -9,7 +9,7 @@
  * GradientButton). The transcript scrolls through Lenis, synced to Motion's
  * frame loop.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Ghost, Sparkles } from "lucide-react";
 import * as backend from "../../lib/backend";
@@ -51,9 +51,10 @@ is not a weakness. It is a strategy.`;
 export function ChatPanel({ onStartSession }: ChatPanelProps) {
   const messages = useChatStore((s) => s.messages);
   const analyzing = useChatStore((s) => s.analyzing);
+  const draft = useChatStore((s) => s.draft);
+  const setDraft = useChatStore((s) => s.setDraft);
   const chat = useChatStore();
   const session = useSessionStore();
-  const [draft, setDraft] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
   const { scrollToBottom } = useSmoothScroll(scrollRef);
 
@@ -110,7 +111,7 @@ export function ChatPanel({ onStartSession }: ChatPanelProps) {
     setDraft("");
     const title = firstWords(text, 6);
     await runAnalysis(text, title);
-  }, [analyzing, chat, draft, runAnalysis, session]);
+  }, [analyzing, chat, draft, runAnalysis, session, setDraft]);
 
   const handleFilePicked = useCallback(
     async (file: File) => {
