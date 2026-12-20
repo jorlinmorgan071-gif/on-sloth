@@ -4,7 +4,7 @@
  * confirms the user is ready before GhostType takes control.
  */
 import { useState } from "react";
-import { motion } from "framer-motion";
+import { motion } from "motion/react";
 import { FileSpreadsheet, FileText, Keyboard, Play, Repeat, WandSparkles } from "lucide-react";
 import {
   DURATION_OPTIONS,
@@ -23,7 +23,7 @@ import {
 } from "../../stores/session-store";
 import { useSettingsStore } from "../../stores/settings-store";
 import { AnimatedCard } from "../kokonut/animated-card";
-import { ShimmerButton } from "../magic/shimmer-button";
+import ParticleButton from "../kokonutui/particle-button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
 import { cn } from "../../lib/utils";
@@ -224,10 +224,17 @@ export function SetupChips({ onStart, className }: SetupChipsProps) {
       </div>
 
       <div className="mt-5 flex flex-col items-center gap-2.5">
-        <ShimmerButton onClick={onStart} disabled={!ready} className="w-full sm:w-auto">
-          <Play className="h-4 w-4" />
+        <ParticleButton
+          size="lg"
+          icon={<Play className="h-4 w-4" />}
+          pendingLabel="Starting…"
+          successLabel="Session started"
+          onClick={onStart}
+          disabled={!ready}
+          className="w-full sm:w-auto"
+        >
           Start typing session
-        </ShimmerButton>
+        </ParticleButton>
         <p className="text-center text-[11px] leading-relaxed text-muted-foreground/75">
           {ready ? (
             <>

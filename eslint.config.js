@@ -34,5 +34,17 @@ export default tseslint.config(
         ...globals.node,
       },
     },
+  },
+  {
+    // Vendored Kokonut UI components (installed from the registry as-is).
+    // Upstream patterns read refs during render and set state in effects by
+    // design; they are audited upstream, so the strict react-hooks rules
+    // don't apply to this directory.
+    files: ["src/components/kokonutui/**"],
+    rules: {
+      "react-hooks/refs": "off",
+      "react-hooks/set-state-in-effect": "off",
+      "react-hooks/immutability": "off",
+    },
   }
 );

@@ -4,7 +4,7 @@
  * the initial setup conversation and for mid-session instructions.
  */
 import { useRef, useState, type KeyboardEvent } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion } from "motion/react";
 import { ArrowUp, CornerDownLeft } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { AttachmentPill } from "./attachment-pill";

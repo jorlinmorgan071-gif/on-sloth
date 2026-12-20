@@ -1,24 +1,26 @@
 /**
  * The slim collapsible sidebar: past sessions (resume from checkpoint!),
- * voice profiles, theme toggle, settings and the emergency-stop reference.
+ * the theme switch (Kokonut SwitchButton with reveal), settings (Kokonut
+ * MagnetButton with its iron-filing field) and the collapse control.
  */
 import { useEffect, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { motion } from "motion/react";
 import {
   FileSpreadsheet,
   FileText,
   Ghost,
-  MoonStar,
   PanelLeftClose,
   PanelLeftOpen,
   Play,
   Settings2,
-  Sun,
 } from "lucide-react";
 import * as backend from "../../lib/backend";
 import { formatNumber, formatRelativeTime } from "../../lib/format";
 import { useSessionStore } from "../../stores/session-store";
+import { useSettingsStore } from "../../stores/settings-store";
 import type { SessionSummary } from "../../types";
+import AttractButton from "../kokonutui/attract-button";
+import SwitchButton from "../kokonutui/switch-button";
 import { Button } from "../ui/button";
 import { cn } from "../../lib/utils";
 
@@ -28,8 +30,6 @@ export interface AppSidebarProps {
   onOpenSettings: () => void;
   /** Fired with a session id when the user resumes a past session. */
   onResumeSession: (sessionId: string) => void;
-  dark: boolean;
-  onToggleTheme: () => void;
 }
 
 const STATUS_DOTS: Record<string, string> = {
@@ -44,11 +44,11 @@ export function AppSidebar({
   onToggle,
   onOpenSettings,
   onResumeSession,
-  dark,
-  onToggleTheme,
 }: AppSidebarProps) {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const running = useSessionStore((s) => s.running);
+  const theme = useSettingsStore((s) => s.settings.theme);
+  const resolvedTheme = theme === "light" ? "light" : "dark";
 
   useEffect(() => {
     let cancelled = false;
@@ -145,76 +145,56 @@ export function AppSidebar({
 
       {/* Footer controls */}
       <div className="space-y-1 border-t border-border p-2.5">
-        <SidebarButton
-          collapsed={collapsed}
-          icon={
-            collapsed ? (
-              <PanelLeftOpen className="h-4 w-4" />
-            ) : (
-              <PanelLeftClose className="h-4 w-4" />
-            )
-          }
-          label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+        <Button
+          variant="ghost"
+          size="sm"
+          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           onClick={onToggle}
+          className={cn(
+            "w-full justify-center gap-2.5 rounded-xl px-2.5",
+            !collapsed && "justify-start",
+          )}
         >
+          {collapsed ? (
+            <PanelLeftOpen className="h-4 w-4" />
+          ) : (
+            <PanelLeftClose className="h-4 w-4" />
+          )}
           {!collapsed && (
             <span className="flex-1 text-left text-xs text-muted-foreground">Collapse</span>
           )}
-        </SidebarButton>
-        <SidebarButton
-          collapsed={collapsed}
-          icon={dark ? <Sun className="h-4 w-4" /> : <MoonStar className="h-4 w-4" />}
-          label="Toggle theme"
-          onClick={onToggleTheme}
-        >
-          {!collapsed && (
-            <span className="flex-1 text-left text-xs text-muted-foreground">
-              {dark ? "Light" : "Dark"} mode
-            </span>
-          )}
-        </SidebarButton>
-        <SidebarButton
-          collapsed={collapsed}
-          icon={<Settings2 className="h-4 w-4" />}
-          label="Open settings"
+        </Button>
+
+        {/* Kokonut SwitchButton: theme with the circular reveal. */}
+        <div className={cn("flex items-center", collapsed ? "justify-center" : "px-1.5")}>
+          <SwitchButton
+            theme={resolvedTheme as "light" | "dark"}
+            onThemeChange={(next) => void useSettingsStore.getState().setTheme(next)}
+            reveal
+            showLabel={!collapsed}
+            size={collapsed ? "sm" : "default"}
+          />
+        </div>
+
+        {/* Kokonut MagnetButton: settings with the iron-filing field. */}
+        <AttractButton
           onClick={onOpenSettings}
-        >
-          {!collapsed && (
-            <span className="flex-1 text-left text-xs text-muted-foreground">Settings</span>
+          title="Open settings"
+          aria-label="Open settings"
+          density={1}
+          radius={collapsed ? 18 : 26}
+          containerClassName={cn("flex w-full", collapsed ? "justify-center" : "justify-start")}
+          className={cn(
+            "relative inline-flex h-8 min-w-0 w-full cursor-pointer select-none items-center gap-2.5 rounded-xl px-2.5 text-xs font-medium",
+            "bg-transparent text-muted-foreground hover:bg-glass hover:text-foreground active:scale-[0.98]",
+            collapsed && "w-8 justify-center px-0",
           )}
-        </SidebarButton>
+        >
+          <Settings2 className="h-4 w-4 shrink-0" />
+          {!collapsed && <span className="flex-1 text-left">Settings</span>}
+        </AttractButton>
       </div>
     </motion.aside>
-  );
-}
-
-function SidebarButton({
-  collapsed,
-  icon,
-  label,
-  onClick,
-  children,
-}: {
-  collapsed: boolean;
-  icon: React.ReactNode;
-  label: string;
-  onClick: () => void;
-  children?: React.ReactNode;
-}) {
-  return (
-    <Button
-      variant="ghost"
-      size="sm"
-      title={label}
-      aria-label={label}
-      onClick={onClick}
-      className={cn(
-        "w-full justify-center gap-2.5 rounded-xl px-2.5",
-        !collapsed && "justify-start",
-      )}
-    >
-      {icon}
-      <AnimatePresence>{children}</AnimatePresence>
-    </Button>
   );
 }

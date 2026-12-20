@@ -30,6 +30,7 @@ traffic is direct calls to the AI provider *you* configure.
 | **Checkpoint recovery** | Cursor position, chunk index, character offset, cell reference, remaining timer and the style sheet are snapshotted continuously — resume seamlessly after a pause, crash or restart. |
 | **Pluggable AI hub (BYO key)** | OpenAI, Anthropic, Google Gemini, OpenRouter, or local endpoints (Ollama, LM Studio, any OpenAI-compatible server). Per-role models (analysis / humanizing / OCR / spreadsheet) with an automatic fallback model. One-click connection test. Keys are stored in the OS keychain, never in plain files. |
 | **Two-window choreography** | Setup mode is a spacious chat workspace; the moment a session starts the window morphs into a compact always-on-top glass HUD pill (status orb, live WPM, word/cell counter, timer ring, pause/resume, speed switcher, stop). |
+| **Premium welcome** | A slow, luxury-pace showcase slideshow (Embla): 8-second auto-advance, crossfade + subtle Ken Burns drift, progress pills, keyboard/swipe navigation, pause on hover — with a typewriter hero and a one-click sample essay. |
 
 ## How it works
 
@@ -82,8 +83,8 @@ the tail-grace window may be attributed to the bot.
 |---|---|
 | Shell | [Tauri 2](https://tauri.app) (Rust backend + system webview) |
 | UI | React 19, TypeScript, Tailwind CSS v4 |
-| Components | shadcn/ui-style primitives (Radix UI) · Kokonut-style animated cards, prompt input, glowing status orb · Magic UI-style shimmer button & border beam |
-| Motion & icons | Framer Motion · Lucide |
+| Components | **Kokonut UI** (particle button, magnet button, gradient button, smooth tabs, switch button, typewriter title — vendored from the registry into `src/components/kokonutui/`) · shadcn/ui-style primitives (Radix UI) · Magic UI-style shimmer button & border beam |
+| Motion & smoothness | **Motion** (`motion/react`) for springs, layout morphs and scroll-synced effects · **Lenis** smooth scrolling driven by Motion's frame loop · **Embla Carousel** (+ autoplay) for the showcase slideshow · Lucide icons |
 | State & input | Zustand · React Dropzone |
 | Input control & hooks | enigo (typing/mouse) · rdev (OS-level global input hook) |
 | Parsing | pdf-extract (PDFs) · vision-model OCR (images) |

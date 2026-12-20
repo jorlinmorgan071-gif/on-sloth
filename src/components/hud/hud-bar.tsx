@@ -5,7 +5,7 @@
  * Stop button. Clicking Expand restores the full chat window.
  */
 import { useCallback, useEffect, useState } from "react";
-import { motion } from "framer-motion";
+import { motion, useReducedMotion } from "motion/react";
 import {
   FileSpreadsheet,
   FileText,
@@ -54,6 +54,7 @@ export function HudBar({ onExpand }: HudBarProps) {
   const config = useSessionStore((s) => s.config);
   const setSpeedGear = useSessionStore((s) => s.setSpeedGear);
   const [error, setError] = useState<string | null>(null);
+  const reduced = useReducedMotion();
 
   const paused = phase === "paused_by_user";
 
@@ -118,7 +119,11 @@ export function HudBar({ onExpand }: HudBarProps) {
       initial={{ opacity: 0, scale: 0.92, y: 18 }}
       animate={{ opacity: 1, scale: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.94, y: 12 }}
-      transition={{ type: "spring", stiffness: 320, damping: 26 }}
+      transition={
+        reduced
+          ? { duration: 0.15, ease: "easeOut" }
+          : { type: "spring", stiffness: 320, damping: 26 }
+      }
       className="glass-strong glow-primary relative flex h-[76px] w-full cursor-grab items-center gap-3 rounded-[1.7rem] px-4 select-none active:cursor-grabbing"
     >
       {/* Status orb + phase */}

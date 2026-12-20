@@ -3,14 +3,24 @@
  * chips and the composer. This component owns the conversation flow —
  * pasting/dropping content triggers analysis, then setup, then the
  * confirmed start of a live session.
+ *
+ * The welcome state is a premium hero: a Kokonut TypewriterTitle, the slow
+ * showcase slideshow (Embla) and a one-click sample loader (Kokonut
+ * GradientButton). The transcript scrolls through Lenis, synced to Motion's
+ * frame loop.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
-import { Ghost } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { Ghost, Sparkles } from "lucide-react";
 import * as backend from "../../lib/backend";
 import { firstWords } from "../../lib/format";
+import { SPRING_SNAPPY } from "../../lib/motion";
+import { useSmoothScroll } from "../../hooks/use-smooth-scroll";
 import { useChatStore } from "../../stores/chat-store";
 import { useSessionStore } from "../../stores/session-store";
+import GradientButton from "../kokonutui/gradient-button";
+import TypewriterTitle from "../kokonutui/type-writer";
+import { ShowcaseSlideshow } from "../showcase/showcase-slideshow";
 import { AnalysisCard } from "./analysis-card";
 import { MessageBubble } from "./message-bubble";
 import { PromptInput } from "./prompt-input";
@@ -21,18 +31,36 @@ export interface ChatPanelProps {
   onStartSession: () => void;
 }
 
+/** A built-in demo essay so the whole flow can be tried in one click. */
+const SAMPLE_ESSAY = `# The Quiet Engineers of the Canopy
+
+Sloths are quiet engineers of the forest canopy. They move slowly through the
+branches, but they shape entire ecosystems. Algae grows in their fur, moths
+raise their young in it, and the trees below them depend on the slow traffic
+of nutrients that sloths carry.
+
+They do not hurry, and they do not need to. A sloth's metabolism runs at a
+pace that lets it live on leaves most animals cannot digest. Its grip is so
+strong that it hangs from a branch long after it has fallen asleep. Nature
+did not build the sloth for speed; it built the sloth for patience.
+
+The forest is louder, faster, and hungrier than the sloth, yet the sloth
+outlasts it all. It reminds us that doing the work calmly, at a human pace,
+is not a weakness. It is a strategy.`;
+
 export function ChatPanel({ onStartSession }: ChatPanelProps) {
   const messages = useChatStore((s) => s.messages);
   const analyzing = useChatStore((s) => s.analyzing);
   const chat = useChatStore();
   const session = useSessionStore();
   const [draft, setDraft] = useState("");
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const { scrollToBottom } = useSmoothScroll(scrollRef);
 
-  // Keep the newest message in view.
+  // Keep the newest message in view (Lenis-smoothed when available).
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages.length, analyzing]);
+    scrollToBottom();
+  }, [messages.length, analyzing, scrollToBottom]);
 
   // Analyze the current source and present summary + setup chips.
   const runAnalysis = useCallback(
@@ -126,6 +154,11 @@ export function ChatPanel({ onStartSession }: ChatPanelProps) {
     [analyzing, chat, runAnalysis],
   );
 
+  const handleSample = useCallback(() => {
+    if (analyzing) return;
+    void runAnalysis(SAMPLE_ESSAY, "The Quiet Engineers of the Canopy");
+  }, [analyzing, runAnalysis]);
+
   const hasContent = Boolean(session.content);
 
   return (
@@ -136,8 +169,13 @@ export function ChatPanel({ onStartSession }: ChatPanelProps) {
         className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-72 bg-gradient-to-b from-primary/8 via-transparent to-transparent blur-2xl"
       />
 
-      <div className="flex-1 overflow-y-auto pt-6 pb-2 [scrollbar-width:thin]">
-        {messages.length === 0 && !analyzing && <EmptyState />}
+      <div
+        ref={scrollRef}
+        className="flex-1 overflow-y-auto pt-6 pb-2 [scrollbar-width:thin]"
+      >
+        {messages.length === 0 && !analyzing && (
+          <EmptyState onSample={handleSample} />
+        )}
         <AnimatePresence initial={false}>
           <div className="flex flex-col gap-3.5">
             {messages.map((message) => (
@@ -147,7 +185,7 @@ export function ChatPanel({ onStartSession }: ChatPanelProps) {
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0 }}
-                transition={{ duration: 0.25, ease: "easeOut" }}
+                transition={SPRING_SNAPPY}
                 className={
                   message.kind === "analysis" && message.analysis
                     ? "w-full"
@@ -173,7 +211,7 @@ export function ChatPanel({ onStartSession }: ChatPanelProps) {
             Reading the content…
           </div>
         )}
-        <div ref={bottomRef} />
+        <div className="h-1" />
       </div>
 
       <div className="pb-5 pt-2">
@@ -194,20 +232,50 @@ export function ChatPanel({ onStartSession }: ChatPanelProps) {
   );
 }
 
-function EmptyState() {
+function EmptyState({ onSample }: { onSample: () => void }) {
+  const reduced = useReducedMotion();
   return (
-    <div className="flex flex-col items-center gap-3 pb-8 pt-16 text-center">
-      <div className="glass glow-primary grid h-14 w-14 place-items-center rounded-2xl">
-        <Ghost className="h-7 w-7 text-primary" />
+    <div className="flex flex-col gap-6 pb-8 pt-10">
+      <div className="flex flex-col items-center gap-3 text-center">
+        <div className="glass glow-primary grid h-14 w-14 place-items-center rounded-2xl">
+          <Ghost className="h-7 w-7 text-primary" />
+        </div>
+        <h2 className="text-lg font-semibold tracking-tight">
+          Hi, I'm <span className="text-gradient">GhostType</span>.
+        </h2>
+        <p className="max-w-md text-sm leading-relaxed text-muted-foreground">
+          Give me an essay, a report, or a spreadsheet of numbers — paste it,
+          drop a PDF, or share a screenshot. I'll analyze it, propose a
+          rewrite plan, and then
+        </p>
+        <TypewriterTitle
+          as="p"
+          className="mt-1 min-h-7 max-w-xl justify-center text-sm"
+          textClassName="text-[13px] font-medium text-primary"
+          sequences={[
+            { text: "type it into Word, live.", deleteAfter: true },
+            { text: "build it in Excel with formulas.", deleteAfter: true },
+            { text: "keep improving it until the timer ends.", deleteAfter: false },
+          ]}
+          typingSpeed={46}
+          typos={!reduced}
+          seed={7}
+        />
       </div>
-      <h2 className="text-lg font-semibold tracking-tight">
-        Hi, I'm <span className="text-gradient">GhostType</span>.
-      </h2>
-      <p className="max-w-md text-sm leading-relaxed text-muted-foreground">
-        Give me an essay, a report, a spreadsheet of numbers — paste it, drop a
-        PDF, or share a screenshot. I'll analyze it, propose a rewrite plan, and
-        then type it into Word or Excel live, like a ghost sitting at your desk.
-      </p>
+
+      <ShowcaseSlideshow className="mx-auto w-full max-w-2xl" />
+
+      <div className="flex flex-wrap items-center justify-center gap-3">
+        <GradientButton
+          variant="purple"
+          icon={<Sparkles className="h-4 w-4" />}
+          label="Load a sample essay"
+          onClick={onSample}
+        />
+        <span className="text-xs text-muted-foreground/70">
+          …or paste your own text below
+        </span>
+      </div>
     </div>
   );
 }
