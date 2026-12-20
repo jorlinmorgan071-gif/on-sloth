@@ -717,8 +717,16 @@ sloths hang above, and the canopy hums with slow sloth life and deep mycelium ro
 
     #[test]
     fn unsupported_files_are_rejected() {
-        let err = ingest_file("notes.exe").unwrap_err();
-        assert!(err.contains("Unsupported file type"));
+        // The file must exist — the existence check runs before the
+        // extension check.
+        let path = std::env::temp_dir().join("ghosttype-test-notes.exe");
+        std::fs::write(&path, b"binary").expect("write temp file");
+        let err = ingest_file(path.to_str().unwrap()).unwrap_err();
+        assert!(
+            err.contains("Unsupported file type"),
+            "unexpected error: {err}"
+        );
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]
