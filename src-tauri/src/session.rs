@@ -200,7 +200,7 @@ impl<'a> Worker<'a> {
 
         // Reconstruct timer + style state from the checkpoint when resuming.
         let started = now_ms();
-        let mut timer = match (&resume_from, config.duration_secs) {
+        let timer = match (&resume_from, config.duration_secs) {
             (Some(cp), Some(dur_secs)) => {
                 let remaining = cp
                     .remaining_ms
@@ -221,7 +221,7 @@ impl<'a> Worker<'a> {
             }
             _ => StyleSheet::new(config.voice_style, config.style_sample.as_deref()),
         };
-        let mut pass = resume_from.as_ref().map(|c| c.pass).unwrap_or(0);
+        let pass = resume_from.as_ref().map(|c| c.pass).unwrap_or(0);
         let mut start_chunk = resume_from.as_ref().map(|c| c.chunk_index).unwrap_or(0);
         let words_typed = resume_from.as_ref().map(|c| c.words_typed).unwrap_or(0);
         let cells_filled = resume_from.as_ref().map(|c| c.cells_filled).unwrap_or(0);
@@ -527,14 +527,20 @@ impl<'a> Worker<'a> {
     /// Produce a refined full draft (Endless Refine mode).
     fn refined_draft(&mut self) -> String {
         let draft: String = self.content.chunks.join("\n\n");
-        if let (Some(cfg), Some(key)) = (self.provider.as_ref(), self.api_key.as_deref()) {
+        // Take the mutable bits first, then clone the shared config so the
+        // borrow checker sees no overlap.
+        let extra = self.take_instruction();
+        let provider = self.provider.clone();
+        let api_key = self.api_key.clone();
+        let sheet = self.sheet.clone();
+        if let (Some(cfg), Some(key)) = (provider.as_ref(), api_key.as_deref()) {
             let client = ProviderClient::new();
             let request = ghosttype_core::prompts::refine_request(
                 &draft,
                 self.config.voice_style,
-                &self.sheet,
+                &sheet,
                 self.pass,
-                self.take_instruction().as_deref(),
+                extra.as_deref(),
             );
             match client.send(cfg, key, Role::Humanizer, &request) {
                 Ok(reply) if !reply.trim().is_empty() => {
@@ -570,21 +576,22 @@ impl<'a> Worker<'a> {
             let chunk = chunks[chunk_index].clone();
             let humanized = self.humanize(&chunk, extra.as_deref());
 
-            // Heading formatting for chunks that open a section.
-            if let Some(heading) = heading_of(&chunk) {
-                if self.config.speed_gear != SpeedGear::InstantFinish {
-                    let kind = if heading_level(&chunk) >= 2 {
-                        Shortcut::Heading2
-                    } else {
-                        Shortcut::Heading1
-                    };
-                    if let Some((ctrl, alt, shift, key)) = shortcuts.get(&kind).cloned() {
-                        self.drive(|input| input.combo(ctrl, alt, shift, &key))?;
-                        self.drive(|input| input.sleep_interruptible(150))?;
-                    }
-                    let text = format!("{heading}\n");
-                    self.type_text(&text)?;
+            // Heading formatting for chunks that open a section (the
+            // Instant-Finish gear skips per-section formatting).
+            if let Some(heading) =
+                heading_of(&chunk).filter(|_| self.config.speed_gear != SpeedGear::InstantFinish)
+            {
+                let kind = if heading_level(&chunk) >= 2 {
+                    Shortcut::Heading2
+                } else {
+                    Shortcut::Heading1
+                };
+                if let Some((ctrl, alt, shift, key)) = shortcuts.get(&kind).cloned() {
+                    self.drive(|input| input.combo(ctrl, alt, shift, &key))?;
+                    self.drive(|input| input.sleep_interruptible(150))?;
                 }
+                let text = format!("{heading}\n");
+                self.type_text(&text)?;
             }
 
             self.emit.status(SessionPhase::Working, None);

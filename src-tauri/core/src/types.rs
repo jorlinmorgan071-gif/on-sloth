@@ -163,7 +163,7 @@ impl ProgressReport {
 }
 
 /// Why a session was interrupted by real user input.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum InterruptReason {
     MouseMoved,

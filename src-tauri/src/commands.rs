@@ -9,7 +9,6 @@ use crate::state::AppState;
 use crate::types::{
     AppSettings, ConnectionTestResult, IngestedFile, IngestedKind, StartContentPayload,
 };
-use ghosttype_core::checkpoints::SessionContentSnapshot;
 use ghosttype_core::chunking::{split_document, DEFAULT_CHUNK_WORDS, DEFAULT_OVERLAP_WORDS};
 use ghosttype_core::providers::client::Client as ProviderClient;
 use ghosttype_core::providers::payload::ChatRequest;
@@ -411,7 +410,7 @@ pub fn build_session_content(
         payload.title.trim().to_string()
     };
     match config.target_app {
-        ghosttype_core::types::TargetApp::Word => Ok(SessionContent {
+        TargetApp::Word => Ok(SessionContent {
             title,
             chunks: split_document(source, DEFAULT_CHUNK_WORDS, DEFAULT_OVERLAP_WORDS)
                 .into_iter()
@@ -419,7 +418,7 @@ pub fn build_session_content(
                 .collect(),
             sheet_plan: None,
         }),
-        ghosttype_core::types::TargetApp::Excel => Ok(SessionContent {
+        TargetApp::Excel => Ok(SessionContent {
             title,
             chunks: Vec::new(),
             sheet_plan: Some(ghosttype_core::excel::plan_sheet(source)),
@@ -547,7 +546,8 @@ pub fn update_session_instruction(
     instruction: String,
     state: State<AppState>,
 ) -> Result<(), String> {
-    let Some(handle) = state.session.lock().unwrap().as_ref() else {
+    let session_slot = state.session.lock().unwrap();
+    let Some(handle) = session_slot.as_ref() else {
         return Err("No active session to instruct.".into());
     };
     *handle.control.instructions.lock().unwrap() = Some(instruction);
@@ -694,7 +694,7 @@ sloths hang above, and the canopy hums with slow sloth life and deep mycelium ro
         };
         let payload = StartContentPayload {
             title: "Sheet".into(),
-            source_text: "Item,Price\nDesk,100\nLamp,40",
+            source_text: "Item,Price\nDesk,100\nLamp,40".into(),
         };
         let content = build_session_content(&excel_config, &payload).unwrap();
         let plan = content.sheet_plan.expect("excel plan");

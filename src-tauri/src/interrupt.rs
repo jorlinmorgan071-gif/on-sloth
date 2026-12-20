@@ -207,7 +207,7 @@ pub fn spawn_listener(
         });
         if let Err(e) = result {
             on_warning(format!(
-                "Global input hook unavailable (automation interrupts disabled): {e}"
+                "Global input hook unavailable (automation interrupts disabled): {e:?}"
             ));
         }
     });
