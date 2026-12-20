@@ -79,11 +79,11 @@ pub fn open_word() -> Result<WordTarget, String> {
         if try_launch(WordApp::Word, "LibreOffice Writer")? {
             return Ok(WordTarget::LibreOfficeWriter);
         }
-        return Err(
+        Err(
             "Neither Microsoft Word nor LibreOffice (soffice) could be started. \
 Install LibreOffice (`soffice`) and try again."
                 .into(),
-        );
+        )
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -114,11 +114,11 @@ pub fn open_excel() -> Result<ExcelTarget, String> {
         if try_launch(WordApp::Excel, "LibreOffice Calc")? {
             return Ok(ExcelTarget::LibreOfficeCalc);
         }
-        return Err(
+        Err(
             "Neither Microsoft Excel nor LibreOffice (soffice) could be started. \
 Install LibreOffice (`soffice`) and try again."
                 .into(),
-        );
+        )
     }
     #[cfg(not(target_os = "linux"))]
     {

@@ -64,7 +64,7 @@ impl InterruptFlags {
     }
 
     pub fn pause_reason(&self) -> Option<InterruptReason> {
-        self.pause_reason.lock().unwrap().clone()
+        *self.pause_reason.lock().unwrap()
     }
 
     pub fn emergency(&self) -> bool {
@@ -250,7 +250,7 @@ mod tests {
     fn emergency_hotkey_always_fires() {
         let flags = InterruptFlags::new();
         // Emergency works even mid-injection (fail-safe direction).
-        let _ = inject_guarded(&flags, || {
+        inject_guarded(&flags, || {
             flags.trigger_emergency();
         });
         assert!(flags.emergency());
@@ -275,7 +275,7 @@ mod tests {
     #[test]
     fn tail_grace_after_injection_is_short() {
         let flags = InterruptFlags::new();
-        let _ = inject_guarded(&flags, || ());
+        inject_guarded(&flags, || ());
         assert!(flags.in_tail_grace());
     }
 

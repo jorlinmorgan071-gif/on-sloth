@@ -566,14 +566,14 @@ impl<'a> Worker<'a> {
     ) -> SessionResult {
         let shortcuts = shortcut_map(word_target);
         let total_chunks = chunks.len();
-        for chunk_index in start_chunk..total_chunks {
+        for (chunk_index, chunk_text) in chunks.iter().enumerate().skip(start_chunk) {
             // The "thinking" beat before typing.
             self.emit.status(
                 SessionPhase::Thinking,
                 Some(format!("Chunk {}/{}", chunk_index + 1, total_chunks)),
             );
             let extra = self.take_instruction();
-            let chunk = chunks[chunk_index].clone();
+            let chunk = chunk_text.clone();
             let humanized = self.humanize(&chunk, extra.as_deref());
 
             // Heading formatting for chunks that open a section (the
