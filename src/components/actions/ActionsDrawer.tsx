@@ -9,6 +9,8 @@ import {
   ArrowDown,
   ArrowUp,
   CircleDot,
+  FilePlus2,
+  ListChecks,
   Loader2,
   MousePointerClick,
   Pause,
@@ -23,12 +25,14 @@ import {
 } from "lucide-react";
 import {
   STEP_META,
+  defaultStep,
   stepSummary,
-  uid,
   type ActionStep,
   type ActionStepKind,
   type UserAction,
 } from "../../lib/actions/types";
+import { COMPOSE_TEMPLATES, type ComposeLength } from "../../lib/studio/compose";
+import { SKILLS } from "../../lib/skills/skills";
 import { REFINEMENT_PRESETS } from "../../lib/humanizer/presets";
 import { STUDIO_THEMES } from "../../lib/studio/themes";
 import { SPRING_SNAPPY } from "../../lib/motion";
@@ -52,6 +56,8 @@ import { cn } from "../../lib/utils";
 const STEP_KINDS: Array<{ kind: ActionStepKind; icon: typeof Zap }> = [
   { kind: "prompt", icon: Wand2 },
   { kind: "polish_document", icon: Sparkles },
+  { kind: "compose", icon: FilePlus2 },
+  { kind: "skill", icon: ListChecks },
   { kind: "apply_preset", icon: CircleDot },
   { kind: "navigate", icon: MousePointerClick },
 ];
@@ -88,12 +94,7 @@ export function ActionsDrawer({ open, onOpenChange }: ActionsDrawerProps) {
   );
 
   const addStep = (kind: ActionStepKind) => {
-    const base: ActionStep = { id: uid("step"), kind };
-    if (kind === "prompt") base.prompt = "Summarize {input} in three bullets.";
-    if (kind === "polish_document") base.presetId = "humanized";
-    if (kind === "apply_preset") base.presetId = "humanized";
-    if (kind === "navigate") base.view = "studio";
-    setDraftSteps((steps) => [...steps, base]);
+    setDraftSteps((steps) => [...steps, defaultStep(kind)]);
   };
 
   const moveStep = (index: number, delta: number) => {
@@ -286,6 +287,101 @@ export function ActionsDrawer({ open, onOpenChange }: ActionsDrawerProps) {
                               )}
                             >
                               {view}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {step.kind === "compose" && (
+                        <div className="space-y-1.5">
+                          <Textarea
+                            value={step.brief ?? ""}
+                            placeholder="The brief — leave empty to use the Studio draft."
+                            onChange={(event) =>
+                              setDraftSteps((steps) =>
+                                steps.map((s) =>
+                                  s.id === step.id ? { ...s, brief: event.target.value } : s,
+                                ),
+                              )
+                            }
+                            className="min-h-[52px] text-xs"
+                          />
+                          <div className="flex flex-wrap gap-1.5">
+                            {COMPOSE_TEMPLATES.map((template) => (
+                              <button
+                                key={template.id}
+                                type="button"
+                                aria-pressed={step.composeType === template.id}
+                                onClick={() =>
+                                  setDraftSteps((steps) =>
+                                    steps.map((s) =>
+                                      s.id === step.id
+                                        ? { ...s, composeType: template.id }
+                                        : s,
+                                    ),
+                                  )
+                                }
+                                className={cn(
+                                  "cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors",
+                                  step.composeType === template.id
+                                    ? "bg-primary/20 text-primary"
+                                    : "text-muted-foreground hover:bg-glass hover:text-foreground",
+                                )}
+                              >
+                                {template.label}
+                              </button>
+                            ))}
+                            {(["short", "standard", "thorough"] as const).map(
+                              (length: ComposeLength) => (
+                                <button
+                                  key={length}
+                                  type="button"
+                                  aria-pressed={(step.composeLength ?? "standard") === length}
+                                  onClick={() =>
+                                    setDraftSteps((steps) =>
+                                      steps.map((s) =>
+                                        s.id === step.id
+                                          ? { ...s, composeLength: length }
+                                          : s,
+                                      ),
+                                    )
+                                  }
+                                  className={cn(
+                                    "cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-medium capitalize transition-colors",
+                                    (step.composeLength ?? "standard") === length
+                                      ? "bg-accent/20 text-accent"
+                                      : "text-muted-foreground hover:bg-glass hover:text-foreground",
+                                  )}
+                                >
+                                  {length}
+                                </button>
+                              ),
+                            )}
+                          </div>
+                        </div>
+                      )}
+                      {step.kind === "skill" && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {SKILLS.map((skill) => (
+                            <button
+                              key={skill.id}
+                              type="button"
+                              title={skill.description}
+                              aria-pressed={(step.skillId ?? "summarize") === skill.id}
+                              onClick={() =>
+                                setDraftSteps((steps) =>
+                                  steps.map((s) =>
+                                    s.id === step.id ? { ...s, skillId: skill.id } : s,
+                                  ),
+                                )
+                              }
+                              className={cn(
+                                "cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors",
+                                (step.skillId ?? "summarize") === skill.id
+                                  ? "bg-primary/20 text-primary"
+                                  : "text-muted-foreground hover:bg-glass hover:text-foreground",
+                              )}
+                            >
+                              {skill.label}
                             </button>
                           ))}
                         </div>

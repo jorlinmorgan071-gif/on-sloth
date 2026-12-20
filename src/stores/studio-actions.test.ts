@@ -23,6 +23,14 @@ function resetStores() {
     actionsOpen: false,
   });
   useTasksStore.setState({ tasks: [] });
+  window.localStorage.setItem(
+    "gt.usage",
+    JSON.stringify({
+      date: new Date().toISOString().slice(0, 10),
+      aiCalls: 0,
+      wordsTyped: 0,
+    }),
+  );
   useSettingsStore.setState({
     loaded: true,
     settings: {
@@ -90,6 +98,66 @@ describe("studio store", () => {
     useStudioStore.getState().removeDoc(doc.id);
     expect(useStudioStore.getState().docs).toHaveLength(0);
     expect(useStudioStore.getState().activeDocId).toBeNull();
+  });
+});
+
+describe("studio compose + skills", () => {
+  beforeEach(resetStores);
+
+  it("composes a local scaffold document from a brief", async () => {
+    const version = await useStudioStore
+      .getState()
+      .runCompose(
+        "We're moving the Q3 launch to August 12 because QA needs two more weeks.",
+        "memo",
+        "standard",
+      );
+    expect(version).not.toBeNull();
+    expect(version?.engine).toBe("local");
+    const state = useStudioStore.getState();
+    expect(state.docs).toHaveLength(1);
+    expect(state.docs[0].versions).toHaveLength(1);
+    expect(state.activeDocId).toBe(state.docs[0].id);
+    expect(version?.markdown).toContain("## Decision");
+  });
+
+  it("refuses an empty or oversized brief with a clear error", async () => {
+    expect(await useStudioStore.getState().runCompose("   ", "memo", "short")).toBeNull();
+    expect(useStudioStore.getState().lastError).toMatch(/write a short brief/i);
+
+    useStudioStore.getState().setDraft("");
+    await useStudioStore.getState().runCompose("x".repeat(4001), "memo", "short");
+    expect(useStudioStore.getState().lastError).toMatch(/too long/i);
+  });
+
+  it("runs a skill over the draft and stores it as a version", async () => {
+    useStudioStore.getState().setDraft(
+      "Revenue grew 18% in Q3. We hired two engineers and moved offices in March.",
+    );
+    const version = await useStudioStore.getState().runSkill("summarize");
+    expect(version).not.toBeNull();
+    expect(version?.engine).toBe("local");
+    expect(version?.markdown).toContain("## Summary");
+    expect(useStudioStore.getState().draft).toBe("");
+  });
+
+  it("skill steps in actions compose and summarize in the background", async () => {
+    const created = useActionsStore.getState().addAction("Weekly wrap", [
+      { id: "s1", kind: "compose", composeType: "project-update", composeLength: "short", brief: "Launch moved to August 12; QA needs two weeks." },
+      { id: "s2", kind: "skill", skillId: "summarize" },
+    ])!;
+    const taskId = useTasksStore.getState().enqueue(created.id)!;
+
+    await vi.waitFor(() => {
+      expect(
+        useTasksStore.getState().tasks.find((t) => t.id === taskId)?.status,
+      ).toBe("completed");
+    }, { timeout: 4000 });
+
+    // The compose step created a document; the skill step added a version.
+    const docs = useStudioStore.getState().docs;
+    expect(docs).toHaveLength(1);
+    expect(docs[0].versions.length).toBeGreaterThanOrEqual(2);
   });
 });
 

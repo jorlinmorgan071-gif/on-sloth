@@ -23,6 +23,7 @@ import { useSessionStore } from "./stores/session-store";
 import { useSettingsStore } from "./stores/settings-store";
 import { useTasksStore } from "./stores/tasks-store";
 import { useWorkspaceStore, type WorkspaceView } from "./stores/workspace-store";
+import { enterHud, expandWindow, launchSession, useUiStore } from "./stores/ui-store";
 import { AppSidebar } from "./components/sidebar/app-sidebar";
 import { ChatPanel } from "./components/chat/chat-panel";
 import { StudioPanel } from "./components/studio/StudioPanel";
@@ -43,15 +44,13 @@ const ActionsDrawer = lazy(() =>
   })),
 );
 
-type WindowMode = "window" | "hud";
-
 const VIEWS: Array<{ id: WorkspaceView; label: string; icon: typeof Zap }> = [
   { id: "chat", label: "Chat", icon: MessageCircle },
   { id: "studio", label: "Studio", icon: FileText },
 ];
 
 export default function App() {
-  const [mode, setMode] = useState<WindowMode>("window");
+  const mode = useUiStore((s) => s.windowMode);
   const [collapsed, setCollapsed] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const reduced = useReducedMotion();
@@ -69,21 +68,6 @@ export default function App() {
 
   useSessionEvents();
 
-  // Morph the full window into the floating pill and back.
-  const enterHud = useCallback(async () => {
-    setMode("hud");
-    await backend.enterHudMode().catch(() => {
-      /* window morphing is cosmetic; the session continues regardless */
-    });
-  }, []);
-
-  const expandWindow = useCallback(async () => {
-    setMode("window");
-    await backend.exitHudMode().catch(() => {
-      /* ignore */
-    });
-  }, []);
-
   // Initial load: settings (theme, provider), voice profiles.
   useEffect(() => {
     void useSettingsStore.getState().load();
@@ -100,45 +84,27 @@ export default function App() {
       }, 2600);
       return () => window.clearTimeout(timer);
     }
-  }, [mode, running, phase, expandWindow]);
+  }, [mode, running, phase]);
 
   const startSession = useCallback(async () => {
     const session = useSessionStore.getState();
-    const chat = useChatStore.getState();
     if (!session.content) return;
+    await launchSession(session.content, session.config.targetApp);
+  }, []);
+
+  const resumePastSession = useCallback(async (sessionId: string) => {
+    const chat = useChatStore.getState();
     try {
-      const sessionId = await backend.startSession(session.config, session.content);
-      session.setActiveSession(sessionId);
-      chat.addLog(
-        "info",
-        `Session started (${
-          session.config.targetApp === "word" ? "Word" : "Excel"
-        } mode) — I'm heading over to the document now.`,
-      );
+      const id = await backend.resumeSession(sessionId);
+      useSessionStore.getState().setActiveSession(id);
+      chat.addLog("info", "Resumed from the saved checkpoint — continuing where we froze.");
       await enterHud();
     } catch (error) {
       chat.addError(
-        error instanceof Error ? error.message : "The session could not start.",
+        error instanceof Error ? error.message : "Could not resume that session.",
       );
     }
-  }, [enterHud]);
-
-  const resumePastSession = useCallback(
-    async (sessionId: string) => {
-      const chat = useChatStore.getState();
-      try {
-        const id = await backend.resumeSession(sessionId);
-        useSessionStore.getState().setActiveSession(id);
-        chat.addLog("info", "Resumed from the saved checkpoint — continuing where we froze.");
-        await enterHud();
-      } catch (error) {
-        chat.addError(
-          error instanceof Error ? error.message : "Could not resume that session.",
-        );
-      }
-    },
-    [enterHud],
-  );
+  }, []);
 
   const morph = reduced
     ? { duration: 0.15, ease: "easeOut" as const }

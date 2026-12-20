@@ -32,6 +32,7 @@ fn launch_command(app: WordApp) -> Command {
         let exe = match app {
             WordApp::Word => "winword.exe",
             WordApp::Excel => "excel.exe",
+            WordApp::PowerPoint => "powerpnt.exe",
         };
         cmd = Command::new("cmd");
         cmd.args(["/C", "start", "", exe]);
@@ -41,6 +42,7 @@ fn launch_command(app: WordApp) -> Command {
         let app_name = match app {
             WordApp::Word => "Microsoft Word",
             WordApp::Excel => "Microsoft Excel",
+            WordApp::PowerPoint => "Microsoft PowerPoint",
         };
         cmd = Command::new("open");
         cmd.arg("-a").arg(app_name);
@@ -50,6 +52,7 @@ fn launch_command(app: WordApp) -> Command {
         let flag = match app {
             WordApp::Word => "--writer",
             WordApp::Excel => "--calc",
+            WordApp::PowerPoint => "--impress",
         };
         cmd = Command::new("soffice");
         cmd.arg(flag);
@@ -60,6 +63,7 @@ fn launch_command(app: WordApp) -> Command {
 enum WordApp {
     Word,
     Excel,
+    PowerPoint,
 }
 
 fn try_launch(app: WordApp, fallback_label: &str) -> Result<bool, String> {
@@ -100,6 +104,40 @@ Install LibreOffice (`soffice`) and try again."
         }
         Err(
             "Microsoft Word doesn't seem to be installed. Install Office \
+(or LibreOffice) and try again."
+                .into(),
+        )
+    }
+}
+
+/// Open or focus a presentation app. Prefers Microsoft PowerPoint, falls
+/// back to LibreOffice Impress where Office is unavailable.
+pub fn open_powerpoint() -> Result<WordTarget, String> {
+    #[cfg(target_os = "linux")]
+    {
+        if try_launch(WordApp::PowerPoint, "LibreOffice Impress")? {
+            return Ok(WordTarget::LibreOfficeImpress);
+        }
+        Err(
+            "Neither Microsoft PowerPoint nor LibreOffice (soffice) could be started. \
+Install LibreOffice (`soffice`) and try again."
+                .into(),
+        )
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        if try_launch(WordApp::PowerPoint, "Microsoft PowerPoint")? {
+            return Ok(WordTarget::MicrosoftPowerPoint);
+        }
+        if which_soffice() {
+            let mut cmd = Command::new("soffice");
+            cmd.arg("--impress");
+            if cmd.spawn().is_ok() {
+                return Ok(WordTarget::LibreOfficeImpress);
+            }
+        }
+        Err(
+            "Microsoft PowerPoint doesn't seem to be installed. Install Office \
 (or LibreOffice) and try again."
                 .into(),
         )

@@ -1,13 +1,18 @@
 /**
- * The Document Studio: paste, drop or type a rough draft, choose a
- * refinement preset (the humanizer rulebook strengths) and a luxury theme,
- * then enhance it into a polished, human-sounding document — with live
- * themed preview, before/after compare, version history and one-click
- * exports (copy, Markdown, print-ready HTML, DOCX).
+ * The Document Studio. Two modes:
+ *  • Enhance — paste, drop or type a rough draft, pick a refinement preset
+ *    (the humanizer rulebook strengths) and a luxury theme, and polish it.
+ *  • Compose — write a short brief and a brand-new document is drafted
+ *    (AI online, local scaffold offline), ready to type into Word, Excel
+ *    or PowerPoint with one click.
+ * Plus AI skills over the current draft (summarize / proofread / outline /
+ * tighten), live themed preview, before/after compare, version history and
+ * one-click exports (copy, Markdown, print-ready HTML, DOCX).
  */
 import { useCallback, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
+  AlignLeft,
   ArrowRightLeft,
   Check,
   Clipboard,
@@ -16,28 +21,59 @@ import {
   AlertTriangle,
   FileCode2,
   FileDown,
+  FileSpreadsheet,
   FileText,
   FileType,
+  ListChecks,
+  Presentation,
+  Scissors,
+  SpellCheck,
   Sparkles,
   Trash2,
+  Wand2,
 } from "lucide-react";
 import { REFINEMENT_PRESETS } from "../../lib/humanizer/presets";
 import { countHumanizerSignals } from "../../lib/humanizer/local-refine";
 import { themeById, STUDIO_THEMES } from "../../lib/studio/themes";
+import { COMPOSE_TEMPLATES, type ComposeLength, type ComposeTypeId } from "../../lib/studio/compose";
+import { SKILLS } from "../../lib/skills/skills";
 import { MarkdownPreview } from "../../lib/studio/markdown";
 import {
   copyTextToClipboard,
   exportDocxFile,
   exportHtmlFile,
   exportMarkdownFile,
+  markdownToPlainText,
 } from "../../lib/studio/export";
 import { SPRING_SNAPPY } from "../../lib/motion";
 import { useSettingsStore } from "../../stores/settings-store";
 import { useStudioStore } from "../../stores/studio-store";
+import { launchSession } from "../../stores/ui-store";
 import ParticleButton from "../kokonutui/particle-button";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { cn } from "../../lib/utils";
+
+type StudioMode = "enhance" | "compose";
+
+const COMPOSE_LENGTHS: Array<{ id: ComposeLength; label: string }> = [
+  { id: "short", label: "Short" },
+  { id: "standard", label: "Standard" },
+  { id: "thorough", label: "Thorough" },
+];
+
+const SKILL_ICONS = {
+  summarize: AlignLeft,
+  proofread: SpellCheck,
+  outline: ListChecks,
+  tighten: Scissors,
+} as const;
+
+const TYPE_LIVE_TARGETS = [
+  { app: "word", label: "Type into Microsoft Word", icon: FileText },
+  { app: "excel", label: "Type into Microsoft Excel", icon: FileSpreadsheet },
+  { app: "powerpoint", label: "Type into Microsoft PowerPoint", icon: Presentation },
+] as const;
 
 type PreviewMode = "preview" | "source" | "compare";
 
@@ -57,6 +93,8 @@ export function StudioPanel() {
   const enhancing = useStudioStore((s) => s.enhancing);
   const lastError = useStudioStore((s) => s.lastError);
   const runEnhance = useStudioStore((s) => s.runEnhance);
+  const runCompose = useStudioStore((s) => s.runCompose);
+  const runSkill = useStudioStore((s) => s.runSkill);
   const docs = useStudioStore((s) => s.docs);
   const activeDocId = useStudioStore((s) => s.activeDocId);
   const setActiveDoc = useStudioStore((s) => s.setActiveDoc);
@@ -66,6 +104,11 @@ export function StudioPanel() {
   const provider = useSettingsStore((s) => s.settings.provider);
 
   const [mode, setMode] = useState<PreviewMode>("preview");
+  const [studioMode, setStudioMode] = useState<StudioMode>("enhance");
+  const [brief, setBrief] = useState("");
+  const [composeType, setComposeType] = useState<ComposeTypeId>("memo");
+  const [composeLength, setComposeLength] = useState<ComposeLength>("standard");
+  const [typing, setTyping] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [readingFile, setReadingFile] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -143,6 +186,22 @@ export function StudioPanel() {
     }
   }, [activeVersion]);
 
+  const handleTypeLive = useCallback(async (app: "word" | "excel" | "powerpoint") => {
+    if (!activeVersion || !activeDoc) return;
+    setTyping(true);
+    try {
+      await launchSession(
+        {
+          title: activeDoc.title,
+          sourceText: markdownToPlainText(activeVersion.markdown),
+        },
+        app,
+      );
+    } finally {
+      setTyping(false);
+    }
+  }, [activeVersion, activeDoc]);
+
   const handleDocx = useCallback(async () => {
     if (!activeVersion) return;
     try {
@@ -166,8 +225,43 @@ export function StudioPanel() {
 
   return (
     <div className="mx-auto flex h-full w-full max-w-6xl flex-col px-4 pb-5 sm:px-6">
-      {/* Toolbar: presets + theme picker + enhance */}
+      {/* Toolbar: mode + presets + theme picker + enhance */}
       <div className="flex flex-wrap items-center gap-2 pt-5 pb-3">
+        <div className="flex items-center gap-1 rounded-full glass p-1" role="tablist" aria-label="Studio mode">
+          {([
+            { id: "enhance", label: "Enhance", icon: Sparkles },
+            { id: "compose", label: "Compose", icon: Wand2 },
+          ] as const).map(({ id, label, icon: Icon }) => {
+            const active = studioMode === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setStudioMode(id)}
+                className={cn(
+                  "relative cursor-pointer rounded-full px-3 py-1.5 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                  active ? "text-foreground" : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="studio-mode-pill"
+                    transition={SPRING_SNAPPY}
+                    className="absolute inset-0 rounded-full bg-glass-strong shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]"
+                  />
+                )}
+                <span className="relative flex items-center gap-1.5">
+                  <Icon className="h-3.5 w-3.5" />
+                  {label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {studioMode === "enhance" && (
         <div className="flex flex-wrap items-center gap-1 rounded-full glass p-1">
           {REFINEMENT_PRESETS.map((preset) => {
             const active = preset.id === presetId;
@@ -195,6 +289,7 @@ export function StudioPanel() {
             );
           })}
         </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-1 rounded-full glass p-1">
           {STUDIO_THEMES.map((t) => {
@@ -230,7 +325,7 @@ export function StudioPanel() {
         </div>
 
         <div className="ml-auto flex items-center gap-2">
-          {activeDoc && (
+          {studioMode === "enhance" && activeDoc && (
             <Button
               size="sm"
               variant="secondary"
@@ -241,17 +336,31 @@ export function StudioPanel() {
               Re-run
             </Button>
           )}
-          <ParticleButton
-            size="sm"
-            icon={<Sparkles className="h-3.5 w-3.5" />}
-            pendingLabel="Polishing…"
-            successLabel="Done"
-            disabled={enhancing || (!draft.trim() && !activeDoc)}
-            onClick={() => runEnhance()}
-            className="btn-glass bg-gradient-to-r from-primary to-accent text-primary-foreground"
-          >
-            Enhance
-          </ParticleButton>
+          {studioMode === "enhance" ? (
+            <ParticleButton
+              size="sm"
+              icon={<Sparkles className="h-3.5 w-3.5" />}
+              pendingLabel="Polishing…"
+              successLabel="Done"
+              disabled={enhancing || (!draft.trim() && !activeDoc)}
+              onClick={() => runEnhance()}
+              className="btn-glass bg-gradient-to-r from-primary to-accent text-primary-foreground"
+            >
+              Enhance
+            </ParticleButton>
+          ) : (
+            <ParticleButton
+              size="sm"
+              icon={<Wand2 className="h-3.5 w-3.5" />}
+              pendingLabel="Composing…"
+              successLabel="Done"
+              disabled={enhancing || !brief.trim()}
+              onClick={() => runCompose(brief, composeType, composeLength)}
+              className="btn-glass bg-gradient-to-r from-primary to-accent text-primary-foreground"
+            >
+              Compose
+            </ParticleButton>
+          )}
         </div>
       </div>
 
@@ -300,50 +409,159 @@ export function StudioPanel() {
             dragOver && "ring-2 ring-ring",
           )}
         >
-          <div className="flex items-center justify-between px-1 pb-2">
-            <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-              <FileText className="h-3.5 w-3.5" />
-              Your draft
-            </div>
-            <div className="flex items-center gap-2 text-[11px] text-muted-foreground/80">
-              {draftSignals > 0 && (
-                <span
-                  title="Sentences matching humanizer rules"
-                  className="rounded-full bg-warning/15 px-2 py-0.5 text-warning"
-                >
-                  {draftSignals} AI tells
-                </span>
-              )}
-              {draftWords > 0 && <span>{draftWords} words</span>}
-              <button
-                type="button"
-                onClick={() => fileInput.current?.click()}
-                className="cursor-pointer rounded-full px-2 py-0.5 transition-colors hover:bg-glass hover:text-foreground"
-              >
-                Upload
-              </button>
-              <input
-                ref={fileInput}
-                type="file"
-                accept=".txt,.md,.docx"
-                className="hidden"
-                onChange={(e) => {
-                  void handleFiles(e.target.files);
-                  e.target.value = "";
-                }}
-              />
-            </div>
-          </div>
+          {studioMode === "enhance" ? (
+            <>
+              <div className="flex items-center justify-between px-1 pb-2">
+                <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                  <FileText className="h-3.5 w-3.5" />
+                  Your draft
+                </div>
+                <div className="flex items-center gap-2 text-[11px] text-muted-foreground/80">
+                  {draftSignals > 0 && (
+                    <span
+                      title="Sentences matching humanizer rules"
+                      className="rounded-full bg-warning/15 px-2 py-0.5 text-warning"
+                    >
+                      {draftSignals} AI tells
+                    </span>
+                  )}
+                  {draftWords > 0 && <span>{draftWords} words</span>}
+                  <button
+                    type="button"
+                    onClick={() => fileInput.current?.click()}
+                    className="cursor-pointer rounded-full px-2 py-0.5 transition-colors hover:bg-glass hover:text-foreground"
+                  >
+                    Upload
+                  </button>
+                  <input
+                    ref={fileInput}
+                    type="file"
+                    accept=".txt,.md,.docx"
+                    className="hidden"
+                    onChange={(e) => {
+                      void handleFiles(e.target.files);
+                      e.target.value = "";
+                    }}
+                  />
+                </div>
+              </div>
 
-          <textarea
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            placeholder={
-              "Paste rough notes, a draft, or meeting minutes here…\n\nDrop a .txt, .md or .docx file — or type directly."
-            }
-            spellCheck={false}
-            className="min-h-0 flex-1 resize-none rounded-xl bg-transparent p-2 text-sm leading-relaxed outline-none placeholder:text-muted-foreground/50"
-          />
+              <textarea
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                placeholder={
+                  "Paste rough notes, a draft, or meeting minutes here…\n\nDrop a .txt, .md or .docx file — or type directly."
+                }
+                spellCheck={false}
+                aria-label="Draft editor"
+                className="min-h-0 flex-1 resize-none rounded-xl bg-transparent p-2 text-sm leading-relaxed outline-none placeholder:text-muted-foreground/50"
+              />
+
+              {/* One-click AI skills over the draft */}
+              <div className="flex flex-wrap items-center gap-1.5 pt-2">
+                <span className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
+                  Skills
+                </span>
+                {SKILLS.map((skill) => {
+                  const Icon = SKILL_ICONS[skill.id];
+                  return (
+                    <button
+                      key={skill.id}
+                      type="button"
+                      title={skill.description}
+                      aria-label={`Run skill ${skill.label}`}
+                      disabled={enhancing}
+                      onClick={() => void runSkill(skill.id)}
+                      className="flex cursor-pointer items-center gap-1 rounded-full border border-border bg-glass px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition-all hover:border-primary/40 hover:text-foreground active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <Icon className="h-3 w-3" />
+                      {skill.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="flex items-center justify-between px-1 pb-2">
+                <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                  <Wand2 className="h-3.5 w-3.5" />
+                  Your brief
+                </div>
+                <span className="text-[11px] text-muted-foreground/80">
+                  What should this document say?
+                </span>
+              </div>
+
+              <textarea
+                value={brief}
+                onChange={(e) => setBrief(e.target.value)}
+                placeholder={
+                  "e.g. We're moving the Q3 launch to August 12 because QA needs two more weeks. Marketing needs the new date today. Budget stays at 40k."
+                }
+                spellCheck={false}
+                aria-label="Compose brief"
+                className="min-h-[64px] flex-1 resize-none rounded-xl bg-transparent p-2 text-sm leading-relaxed outline-none placeholder:text-muted-foreground/50"
+              />
+
+              <div className="flex flex-wrap items-center gap-1.5 pt-2">
+                <span className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
+                  Type
+                </span>
+                {COMPOSE_TEMPLATES.map((template) => {
+                  const active = template.id === composeType;
+                  return (
+                    <button
+                      key={template.id}
+                      type="button"
+                      title={template.description}
+                      aria-pressed={active}
+                      onClick={() => setComposeType(template.id)}
+                      className={cn(
+                        "cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors",
+                        active
+                          ? "bg-primary/20 text-primary"
+                          : "text-muted-foreground hover:bg-glass hover:text-foreground",
+                      )}
+                    >
+                      {template.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 pt-1.5">
+                <span className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
+                  Length
+                </span>
+                {COMPOSE_LENGTHS.map((option) => {
+                  const active = option.id === composeLength;
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setComposeLength(option.id)}
+                      className={cn(
+                        "cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors",
+                        active
+                          ? "bg-accent/20 text-accent"
+                          : "text-muted-foreground hover:bg-glass hover:text-foreground",
+                      )}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <p className="pt-1.5 text-[11px] leading-relaxed text-muted-foreground/70">
+                AI drafts it when a provider is connected; offline, a structured
+                scaffold from this brief is built instead — every section placed,
+                your facts kept, with guidance for what to add.
+              </p>
+            </>
+          )}
 
           {readingFile && (
             <div className="absolute inset-x-0 bottom-0 flex items-center gap-2 rounded-b-2xl bg-background/80 px-4 py-2 text-xs text-muted-foreground backdrop-blur-sm">
@@ -427,6 +645,21 @@ export function StudioPanel() {
               })}
             </div>
             <div className="ml-auto flex items-center gap-2">
+              <div className="flex items-center gap-0.5 rounded-full border border-border bg-glass px-1 py-0.5">
+                {TYPE_LIVE_TARGETS.map(({ app, label, icon: Icon }) => (
+                  <button
+                    key={app}
+                    type="button"
+                    title={label}
+                    aria-label={label}
+                    disabled={!activeVersion || typing}
+                    onClick={() => void handleTypeLive(app)}
+                    className="cursor-pointer rounded-full p-1.5 text-muted-foreground transition-all hover:bg-glass-strong hover:text-foreground active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                  </button>
+                ))}
+              </div>
               {engineBadge}
               <Button
                 size="icon-sm"
@@ -488,8 +721,10 @@ export function StudioPanel() {
                   </div>
                   <p className="text-sm font-medium">Your polished document appears here</p>
                   <p className="max-w-xs text-xs leading-relaxed text-muted-foreground">
-                    Paste a draft, choose a preset and a theme, then press Enhance. The result
-                    reads like a person wrote it — and exports to Markdown, HTML or DOCX.
+                    Paste a draft and press Enhance — or switch to Compose and write a
+                    brief for a brand-new document. The result reads like a person wrote
+                    it, exports to Markdown, HTML or DOCX, and can be typed live into
+                    Word, Excel or PowerPoint.
                   </p>
                 </motion.div>
               ) : mode === "preview" ? (

@@ -16,6 +16,7 @@ import { useSettingsStore } from "./settings-store";
 import { useStudioStore } from "./studio-store";
 import { useWorkspaceStore } from "./workspace-store";
 import { useToastStore } from "./toast-store";
+import { GUARDRAILS } from "../lib/usage";
 
 export type TaskStatus =
   | "queued"
@@ -66,10 +67,14 @@ const cancelRequests = new Set<string>();
 const MAX_LOGS = 40;
 const MAX_TASKS = 24;
 
-function notify(message: string, tone: "success" | "error" | "info") {
+function notify(
+  message: string,
+  tone: "success" | "error" | "info",
+  sound?: "task-complete" | "task-failed",
+) {
   const workspace = useWorkspaceStore.getState();
   if (workspace.notificationsEnabled) {
-    useToastStore.getState().push(message, tone);
+    useToastStore.getState().push(message, tone, sound);
   }
 }
 
@@ -143,6 +148,30 @@ async function executeStep(step: ActionStep): Promise<string | null> {
       const view = step.view ?? "studio";
       useWorkspaceStore.getState().setView(view);
       return `Opened the ${view === "studio" ? "Document Studio" : "chat workspace"}.`;
+    }
+    case "compose": {
+      const brief = (step.brief ?? "").trim() || studio.draft.trim();
+      if (!brief) {
+        throw new Error("Nothing to compose — add a brief in the action or a draft in the Studio.");
+      }
+      const version = await useStudioStore
+        .getState()
+        .runCompose(brief, step.composeType ?? "memo", step.composeLength ?? "standard");
+      if (!version) {
+        throw new Error(
+          useStudioStore.getState().lastError ?? "The composition did not produce a document.",
+        );
+      }
+      return `Composed a ${step.composeType ?? "memo"} (${version.engine === "ai" ? "AI" : "local scaffold"}).`;
+    }
+    case "skill": {
+      const version = await useStudioStore.getState().runSkill(step.skillId ?? "summarize");
+      if (!version) {
+        throw new Error(
+          useStudioStore.getState().lastError ?? "The skill had nothing to run on.",
+        );
+      }
+      return `${step.skillId ?? "summarize"} applied (${version.engine === "ai" ? "AI" : "local rules"}).`;
     }
   }
 }
@@ -218,14 +247,14 @@ async function runTask(taskId: string) {
         error instanceof Error ? error.message : "The step failed unexpectedly.";
       patchTask(taskId, { status: "failed", error: message, endedAtMs: Date.now() });
       appendLog(taskId, "error", message);
-      notify(`“${action.name}” failed: ${message}`, "error");
+      notify(`“${action.name}” failed: ${message}`, "error", "task-failed");
       return;
     }
   }
 
   patchTask(taskId, { status: "completed", progress: 1, endedAtMs: Date.now() });
   appendLog(taskId, "info", "All steps completed.");
-  notify(`“${action.name}” finished.`, "success");
+  notify(`“${action.name}” finished.`, "success", "task-complete");
 }
 
 // ------------------------------------------------------------------- Store --
@@ -240,6 +269,17 @@ export const useTasksStore = create<TasksState>()(
           .getState()
           .actions.find((a) => a.id === actionId);
         if (!action) return null;
+        // Guardrail: the backlog stays short so nothing sits unnoticed.
+        const waiting = get().tasks.filter(
+          (task) => task.status === "queued" || task.status === "running",
+        ).length;
+        if (waiting >= GUARDRAILS.maxQueuedTasks) {
+          notify(
+            `Queue is full (${GUARDRAILS.maxQueuedTasks} tasks). Wait for one to finish first.`,
+            "error",
+          );
+          return null;
+        }
         const task: Task = {
           id: `task-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
           actionId,

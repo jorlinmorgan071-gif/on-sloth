@@ -11,6 +11,7 @@
  */
 import * as tauri from "./backend-tauri";
 import { mockBackend } from "./backend-mock";
+import { bumpAiCall } from "./usage";
 import type {
   AnalysisOutcome,
   AppSettings,
@@ -81,7 +82,18 @@ export const completeText = (
   userPrompt: string,
   role: ProviderRole,
   maxTokens?: number,
-): Promise<string> => impl.completeText(provider, systemPrompt, userPrompt, role, maxTokens);
+): Promise<string> => {
+  // Guardrail: one daily counter for every AI provider request; callers
+  // fall back to their local pipelines when the budget is spent.
+  if (impl === tauri && !bumpAiCall()) {
+    return Promise.reject(
+      new Error(
+        "Daily AI budget reached — local rules still work. Raise the budget in Settings → Workspace.",
+      ),
+    );
+  }
+  return impl.completeText(provider, systemPrompt, userPrompt, role, maxTokens);
+};
 
 // -------------------------------------------------------------- Sessions ---
 

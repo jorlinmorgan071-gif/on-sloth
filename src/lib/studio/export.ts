@@ -183,6 +183,43 @@ export function exportHtmlFile(title: string, markdown: string, theme: StudioThe
   );
 }
 
+/**
+ * Flatten markdown into the plain prose the live typer writes into Word,
+ * Excel or PowerPoint: headings lose their hashes but keep their line,
+ * callouts become "Label:" lists, and formatting marks are stripped.
+ */
+export function markdownToPlainText(markdown: string): string {
+  const lines: string[] = [];
+  let inCode = false;
+  for (const raw of markdown.replace(/\r\n/g, "\n").split("\n")) {
+    if (raw.trim().startsWith("```")) {
+      inCode = !inCode;
+      lines.push("");
+      continue;
+    }
+    if (inCode) {
+      lines.push(raw);
+      continue;
+    }
+    const line = raw
+      .replace(/^#{1,6}\s+/, "")
+      .replace(/^>\s*\[!(KEY|NOTE|TIP|WARN)\]\s*(.*)$/, "($2)")
+      .replace(/^>\s?/, "")
+      .replace(/\*\*([^*]+)\*\*/g, "$1")
+      .replace(/\*([^*]+)\*/g, "$1")
+      .replace(/`([^`]+)`/g, "$1")
+      .replace(/^\|(.+)\|$/, (_m, row: string) =>
+        row.split("|").map((c) => c.trim()).filter(Boolean).join(" — "))
+      .replace(/^[-*+]\s+/, "• ")
+      .replace(/^\s*\|\s*[\s:|-]+\|\s*$/, "");
+    lines.push(line.trimEnd());
+  }
+  return lines
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 export async function copyTextToClipboard(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);

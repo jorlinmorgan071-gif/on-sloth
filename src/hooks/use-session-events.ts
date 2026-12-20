@@ -5,6 +5,8 @@
  */
 import { useEffect } from "react";
 import * as backend from "../lib/backend";
+import { playSound } from "../lib/sounds";
+import { bumpWords } from "../lib/usage";
 import { useChatStore } from "../stores/chat-store";
 import { useSessionStore } from "../stores/session-store";
 import type { InterruptReason } from "../types";
@@ -30,9 +32,22 @@ export function useSessionEvents() {
       onStatus: (event) => {
         useSessionStore.getState().applyStatus(event.phase, event.detail);
         if (event.phase === "complete") {
+          // Guardrail: count what the typer actually wrote today.
+          const typed = useSessionStore.getState().progress?.wordsTyped ?? 0;
+          const allowed = bumpWords(typed);
+          if (allowed < typed) {
+            useChatStore.getState().addLog(
+              "warn",
+              `Daily word budget reached — ${typed - allowed} words were not written. Raise it in Settings → Workspace.`,
+            );
+          }
           useChatStore
             .getState()
             .addLog("info", "Session complete — the draft is in your document.");
+          playSound("session-complete");
+        }
+        if (event.phase === "paused_by_user") {
+          playSound("session-paused");
         }
         if (event.phase === "failed" && event.detail) {
           useChatStore.getState().addError(event.detail);

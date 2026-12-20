@@ -15,6 +15,8 @@ use serde::{Deserialize, Serialize};
 pub enum WordTarget {
     MicrosoftWord,
     LibreOfficeWriter,
+    MicrosoftPowerPoint,
+    LibreOfficeImpress,
 }
 
 /// A native shortcut the driver can press.
@@ -144,6 +146,12 @@ pub fn shortcut_map(
             ins(&mut map, Bold, true, false, false, "b");
             ins(&mut map, Italic, true, false, false, "i");
         }
+        // Presentation apps: headings have no text-box shortcut, so they
+        // fall back to plain text; only bold/italic formatting carries over.
+        WordTarget::MicrosoftPowerPoint | WordTarget::LibreOfficeImpress => {
+            ins(&mut map, Bold, true, false, false, "b");
+            ins(&mut map, Italic, true, false, false, "i");
+        }
     }
     // Common shortcuts are identical everywhere.
     ins(&mut map, SelectAll, true, false, false, "a");
@@ -159,6 +167,21 @@ pub fn shortcut_map(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn presentation_targets_skip_heading_shortcuts() {
+        use super::*;
+        for target in [
+            WordTarget::MicrosoftPowerPoint,
+            WordTarget::LibreOfficeImpress,
+        ] {
+            let map = shortcut_map(target);
+            assert!(map.contains_key(&Shortcut::Bold));
+            assert!(map.contains_key(&Shortcut::Italic));
+            assert!(!map.contains_key(&Shortcut::Heading1));
+            assert!(!map.contains_key(&Shortcut::Heading2));
+        }
+    }
+
     use super::*;
 
     const SAMPLE: &str = "# Sloths of the Canopy\n\nSloths are quiet engineers of the forest.\n\nThey move slowly through the branches.\n\n## Diet\n\nLeaves, mostly leaves.\n\n## Sleep\n\nUp to twenty hours a day.";

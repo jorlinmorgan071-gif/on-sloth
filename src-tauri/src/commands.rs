@@ -439,7 +439,7 @@ pub fn build_session_content(
         payload.title.trim().to_string()
     };
     match config.target_app {
-        TargetApp::Word => Ok(SessionContent {
+        TargetApp::Word | TargetApp::PowerPoint => Ok(SessionContent {
             title,
             chunks: split_document(source, DEFAULT_CHUNK_WORDS, DEFAULT_OVERLAP_WORDS)
                 .into_iter()

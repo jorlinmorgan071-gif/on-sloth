@@ -211,6 +211,7 @@ fn target_app_to_str(app: TargetApp) -> String {
     match app {
         TargetApp::Word => "word".into(),
         TargetApp::Excel => "excel".into(),
+        TargetApp::PowerPoint => "powerpoint".into(),
     }
 }
 
@@ -222,10 +223,10 @@ fn phase_to_str(phase: SessionPhase) -> String {
 }
 
 fn parse_target_app(raw: &str) -> TargetApp {
-    if raw == "excel" {
-        TargetApp::Excel
-    } else {
-        TargetApp::Word
+    match raw {
+        "excel" => TargetApp::Excel,
+        "powerpoint" => TargetApp::PowerPoint,
+        _ => TargetApp::Word,
     }
 }
 

@@ -5,8 +5,16 @@
  * preset switch, or a navigation hop.
  */
 import type { RefinementPresetId } from "../humanizer/presets";
+import type { ComposeLength, ComposeTypeId } from "../studio/compose";
+import type { SkillId } from "../skills/skills";
 
-export type ActionStepKind = "prompt" | "polish_document" | "apply_preset" | "navigate";
+export type ActionStepKind =
+  | "prompt"
+  | "polish_document"
+  | "apply_preset"
+  | "navigate"
+  | "compose"
+  | "skill";
 
 export interface ActionStep {
   id: string;
@@ -19,6 +27,12 @@ export interface ActionStep {
   themeId?: string;
   /** navigate: where to go. */
   view?: "chat" | "studio";
+  /** compose: the brief (defaults to the studio draft) and template. */
+  brief?: string;
+  composeType?: ComposeTypeId;
+  composeLength?: ComposeLength;
+  /** skill: which one-click skill to run. */
+  skillId?: SkillId;
 }
 
 export interface UserAction {
@@ -52,6 +66,14 @@ export const STEP_META: Record<
     label: "Navigate",
     description: "Open the Chat workspace or the Document Studio.",
   },
+  compose: {
+    label: "Compose a document",
+    description: "Draft a brand-new document from a brief — AI online, scaffold offline.",
+  },
+  skill: {
+    label: "Run an AI skill",
+    description: "Summarize, proofread, outline or tighten the current draft.",
+  },
 };
 
 export function stepSummary(step: ActionStep): string {
@@ -64,7 +86,27 @@ export function stepSummary(step: ActionStep): string {
       return `Preset → ${step.presetId ?? "humanized"}`;
     case "navigate":
       return `Go to ${step.view === "studio" ? "Studio" : "Chat"}`;
+    case "compose":
+      return `Compose ${(step.brief ?? "").slice(0, 32) || "from the draft"}`;
+    case "skill":
+      return `Skill → ${step.skillId ?? "summarize"}`;
   }
+}
+
+/** Sensible defaults for a newly added step of each kind. */
+export function defaultStep(kind: ActionStepKind): ActionStep {
+  const base: ActionStep = { id: uid("step"), kind };
+  if (kind === "prompt") base.prompt = "Summarize {input} in three bullets.";
+  if (kind === "polish_document") base.presetId = "humanized";
+  if (kind === "apply_preset") base.presetId = "humanized";
+  if (kind === "navigate") base.view = "studio";
+  if (kind === "compose") {
+    base.composeType = "memo";
+    base.composeLength = "standard";
+    base.brief = "";
+  }
+  if (kind === "skill") base.skillId = "summarize";
+  return base;
 }
 
 export const uid = (prefix: string) =>

@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 pub enum TargetApp {
     Word,
     Excel,
+    PowerPoint,
 }
 
 impl TargetApp {
@@ -18,6 +19,7 @@ impl TargetApp {
         match self {
             TargetApp::Word => "Microsoft Word",
             TargetApp::Excel => "Microsoft Excel",
+            TargetApp::PowerPoint => "Microsoft PowerPoint",
         }
     }
 }

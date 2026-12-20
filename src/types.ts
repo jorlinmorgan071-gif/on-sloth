@@ -3,7 +3,7 @@
  * Keep the union members in sync with `ghosttype-core` / the Tauri commands.
  */
 
-export type TargetApp = "word" | "excel";
+export type TargetApp = "word" | "excel" | "powerpoint";
 export type LoopMode =
   | "stop_when_complete"
   | "repeat_until_timer"
@@ -182,6 +182,7 @@ export const TARGET_APP_OPTIONS: Array<{
 }> = [
   { value: "word", label: "Microsoft Word" },
   { value: "excel", label: "Microsoft Excel" },
+  { value: "powerpoint", label: "Microsoft PowerPoint" },
 ];
 
 export const DURATION_OPTIONS: Array<{

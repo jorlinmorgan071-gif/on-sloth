@@ -11,6 +11,7 @@
 //!    was interrupted (the failed action is simply retried after resume),
 //! 5. stop dead on the emergency hotkey (Ctrl+Shift+Space) or the Stop button.
 
+use crate::appfocus::open_powerpoint;
 use crate::appfocus::{open_excel, open_word, ExcelTarget};
 use crate::input::{DriveError, InputBot};
 use crate::interrupt::InterruptFlags;
@@ -282,6 +283,7 @@ impl<'a> Worker<'a> {
                 self.open_target_excel()?;
                 None
             }
+            TargetApp::PowerPoint => Some(self.open_target_powerpoint()?),
         };
 
         // 2. Gentle opening choreography: glide the mouse to a neutral spot
@@ -309,6 +311,18 @@ impl<'a> Worker<'a> {
                     self.word_pass(&chunks, *start_chunk, target)
                 }
                 TargetApp::Excel => self.excel_pass(),
+                // Presentations type their prose into the active text box,
+                // chunk for chunk, exactly like a person building slides.
+                TargetApp::PowerPoint => {
+                    let chunks =
+                        if pass_kind(self.config.loop_mode, self.pass) == PassKind::Refinement {
+                            vec![self.refined_draft()]
+                        } else {
+                            self.content.chunks.clone()
+                        };
+                    let target = word_target.unwrap_or(WordTarget::MicrosoftPowerPoint);
+                    self.word_pass(&chunks, *start_chunk, target)
+                }
             };
             result?;
             *start_chunk = 0;
@@ -337,6 +351,22 @@ impl<'a> Worker<'a> {
     fn open_target_word(&mut self) -> Result<WordTarget, SessionFailure> {
         self.info(format!("Opening {}…", self.config.target_app.label()));
         match open_word() {
+            Ok(target) => {
+                self.info(format!("Focused {}.", word_target_label(target)));
+                self.drive(|input| input.sleep_interruptible(1800))?;
+                Ok(target)
+            }
+            Err(e) => {
+                self.emit
+                    .error(e.clone(), false, Some("target_app_missing".into()));
+                Err(SessionFailure::Failed(e))
+            }
+        }
+    }
+
+    fn open_target_powerpoint(&mut self) -> Result<WordTarget, SessionFailure> {
+        self.info(format!("Opening {}…", self.config.target_app.label()));
+        match open_powerpoint() {
             Ok(target) => {
                 self.info(format!("Focused {}.", word_target_label(target)));
                 self.drive(|input| input.sleep_interruptible(1800))?;
@@ -814,9 +844,13 @@ impl<'a> Worker<'a> {
 
 /// Word target label for logs.
 fn word_target_label(target: WordTarget) -> &'static str {
+    // The presentation targets share the Word label arms below.
+
     match target {
         WordTarget::MicrosoftWord => "Microsoft Word",
         WordTarget::LibreOfficeWriter => "LibreOffice Writer",
+        WordTarget::MicrosoftPowerPoint => "Microsoft PowerPoint",
+        WordTarget::LibreOfficeImpress => "LibreOffice Impress",
     }
 }
 
@@ -874,6 +908,14 @@ mod tests {
         assert_eq!(
             word_target_label(WordTarget::LibreOfficeWriter),
             "LibreOffice Writer"
+        );
+        assert_eq!(
+            word_target_label(WordTarget::MicrosoftPowerPoint),
+            "Microsoft PowerPoint"
+        );
+        assert_eq!(
+            word_target_label(WordTarget::LibreOfficeImpress),
+            "LibreOffice Impress"
         );
     }
 }

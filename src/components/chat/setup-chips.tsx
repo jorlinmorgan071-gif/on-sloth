@@ -5,7 +5,15 @@
  */
 import { useState } from "react";
 import { motion } from "motion/react";
-import { FileSpreadsheet, FileText, Keyboard, Play, Repeat, WandSparkles } from "lucide-react";
+import {
+  FileSpreadsheet,
+  FileText,
+  Keyboard,
+  Play,
+  Presentation,
+  Repeat,
+  WandSparkles,
+} from "lucide-react";
 import {
   DURATION_OPTIONS,
   LOOP_MODE_OPTIONS,
@@ -112,8 +120,10 @@ export function SetupChips({ onStart, className }: SetupChipsProps) {
             >
               {option.value === "word" ? (
                 <FileText className="mr-1.5 inline h-3 w-3 align-[-2px]" />
-              ) : (
+              ) : option.value === "excel" ? (
                 <FileSpreadsheet className="mr-1.5 inline h-3 w-3 align-[-2px]" />
+              ) : (
+                <Presentation className="mr-1.5 inline h-3 w-3 align-[-2px]" />
               )}
               {option.label}
             </Chip>

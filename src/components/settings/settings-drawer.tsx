@@ -13,6 +13,7 @@ import {
   BadgeCheck,
   Loader2,
   Plus,
+  Volume2,
   Server,
   Trash2,
   XCircle,
@@ -36,7 +37,11 @@ import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Textarea } from "../ui/textarea";
 import { Badge } from "../ui/badge";
+import { Separator } from "../ui/separator";
+import { Slider } from "../ui/slider";
 import { cn } from "../../lib/utils";
+import { GUARDRAILS, todayUsage } from "../../lib/usage";
+import { SOUND_PACKS, previewSound } from "../../lib/sounds";
 
 const ROLE_LABELS: Array<{ role: ProviderRole; label: string; hint: string }> = [
   { role: "analysis", label: "Analysis & planning", hint: "Reads the source and builds the rewrite plan." },
@@ -365,6 +370,24 @@ function WorkspaceSettingsPanel() {
   const setNotificationsEnabled = useWorkspaceStore((s) => s.setNotificationsEnabled);
   const view = useWorkspaceStore((s) => s.view);
   const setView = useWorkspaceStore((s) => s.setView);
+  const soundPackId = useWorkspaceStore((s) => s.soundPackId);
+  const setSoundPack = useWorkspaceStore((s) => s.setSoundPack);
+  const soundVolume = useWorkspaceStore((s) => s.soundVolume);
+  const setSoundVolume = useWorkspaceStore((s) => s.setSoundVolume);
+  const quietHours = useWorkspaceStore((s) => s.quietHours);
+  const setQuietHours = useWorkspaceStore((s) => s.setQuietHours);
+  const dailyWordBudget = useWorkspaceStore((s) => s.dailyWordBudget);
+  const setDailyWordBudget = useWorkspaceStore((s) => s.setDailyWordBudget);
+  const dailyAiBudget = useWorkspaceStore((s) => s.dailyAiBudget);
+  const setDailyAiBudget = useWorkspaceStore((s) => s.setDailyAiBudget);
+  const [usage, setUsage] = useState({ aiCalls: 0, wordsTyped: 0 });
+
+  useEffect(() => {
+    const refresh = () => setUsage(todayUsage());
+    refresh();
+    const timer = window.setInterval(refresh, 5000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   return (
     <div className="space-y-5">
@@ -430,6 +453,157 @@ function WorkspaceSettingsPanel() {
             </button>
           ))}
         </div>
+      </div>
+
+      <Separator />
+
+      <div>
+        <p className="text-sm font-medium">Notification sounds</p>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          Your uploaded sound pack, curated into two templates — one tone per event.
+        </p>
+        <div className="mt-2.5 grid gap-1.5">
+          {SOUND_PACKS.map((pack) => {
+            const active = soundPackId === pack.id;
+            return (
+              <div
+                key={pack.id}
+                className={cn(
+                  "flex items-center justify-between gap-3 rounded-xl border px-3 py-2.5 transition-colors",
+                  active ? "border-primary/40 bg-primary/[0.06]" : "border-border",
+                )}
+              >
+                <button
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setSoundPack(pack.id)}
+                  className="min-w-0 flex-1 cursor-pointer text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <span className={cn("block text-xs font-medium", active && "text-primary")}>
+                    {pack.label}
+                  </span>
+                  <span className="mt-0.5 block text-[11px] leading-relaxed text-muted-foreground">
+                    {pack.description}
+                  </span>
+                </button>
+                {pack.id !== "off" && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    aria-label={`Preview ${pack.label} sounds`}
+                    onClick={() => previewSound(pack.id)}
+                  >
+                    <Volume2 className="h-3.5 w-3.5" />
+                    Preview
+                  </Button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <div className="mt-3 flex items-center gap-3">
+          <Volume2 className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+          <Slider
+            aria-label="Notification volume"
+            value={[Math.round(soundVolume * 100)]}
+            min={0}
+            max={100}
+            step={5}
+            onValueChange={(values) => setSoundVolume(values[0] / 100)}
+            className="flex-1"
+          />
+          <span className="w-10 text-right text-xs tabular-nums text-muted-foreground">
+            {Math.round(soundVolume * 100)}%
+          </span>
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <p className="text-sm font-medium">Quiet hours</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Mute sounds overnight — toasts still show.
+          </p>
+          <div className="mt-2 flex items-center gap-2">
+            <Input
+              type="time"
+              aria-label="Quiet hours start"
+              value={quietHours.from}
+              disabled={!quietHours.enabled}
+              onChange={(event) => setQuietHours({ from: event.target.value })}
+              className="h-8 w-28 text-xs"
+            />
+            <span className="text-xs text-muted-foreground">to</span>
+            <Input
+              type="time"
+              aria-label="Quiet hours end"
+              value={quietHours.to}
+              disabled={!quietHours.enabled}
+              onChange={(event) => setQuietHours({ to: event.target.value })}
+              className="h-8 w-28 text-xs"
+            />
+          </div>
+        </div>
+        <Switch
+          checked={quietHours.enabled}
+          onCheckedChange={(enabled) => setQuietHours({ enabled })}
+          aria-label="Toggle quiet hours"
+        />
+      </div>
+
+      <Separator />
+
+      <div>
+        <p className="text-sm font-medium">Guardrails</p>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          Daily budgets reset at midnight. Today: {usage.aiCalls} AI calls ·{" "}
+          {usage.wordsTyped.toLocaleString()} words typed.
+        </p>
+
+        <div className="mt-3 space-y-4">
+          <div>
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-medium">Daily word budget</p>
+              <span className="text-xs tabular-nums text-muted-foreground">
+                {dailyWordBudget.toLocaleString()} words
+              </span>
+            </div>
+            <Slider
+              aria-label="Daily word budget"
+              value={[dailyWordBudget]}
+              min={5000}
+              max={GUARDRAILS.maxWordsPerDay}
+              step={5000}
+              onValueChange={(values) => setDailyWordBudget(values[0])}
+              className="mt-2"
+            />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-medium">Daily AI request budget</p>
+              <span className="text-xs tabular-nums text-muted-foreground">
+                {dailyAiBudget} calls
+              </span>
+            </div>
+            <Slider
+              aria-label="Daily AI request budget"
+              value={[dailyAiBudget]}
+              min={25}
+              max={GUARDRAILS.maxAiCallsPerDay}
+              step={25}
+              onValueChange={(values) => setDailyAiBudget(values[0])}
+              className="mt-2"
+            />
+          </div>
+        </div>
+
+        <ul className="mt-3 space-y-1 text-[11px] leading-relaxed text-muted-foreground/80">
+          <li>• Drafts cap at {(GUARDRAILS.maxDraftChars / 1000).toFixed(0)}k characters; compose briefs at {(GUARDRAILS.maxBriefChars / 1000).toFixed(0)}k.</li>
+          <li>• At most {GUARDRAILS.maxQueuedTasks} tasks may wait in the queue at once.</li>
+          <li>• Sessions run up to {GUARDRAILS.maxSessionHours} hours; {GUARDRAILS.maxDocumentsKept} documents are kept in history.</li>
+          <li>• Every AI request is capped at 8192 tokens by the provider bridge.</li>
+        </ul>
       </div>
 
       <p className="rounded-xl border border-dashed border-border p-3 text-xs leading-relaxed text-muted-foreground">
