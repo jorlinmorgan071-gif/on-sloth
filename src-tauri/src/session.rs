@@ -429,7 +429,7 @@ impl<'a> Worker<'a> {
         }
         if let Some((w, h)) = self.input.display_size() {
             let (fx, fy) = self.flags.mouse_position();
-            let seed = 900 + (self.pass as u32) * 37;
+            let seed = 900u64 + (self.pass as u64) * 37;
             let drift = ((self.pass as f64 * 0.37).fract() - 0.5) * 0.16;
             let (tx, ty) = (
                 f64::from(w) * (0.82 + drift),

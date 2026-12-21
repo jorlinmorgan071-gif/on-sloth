@@ -234,7 +234,7 @@ impl InputBot {
             };
             m.map_err(|e| DriveError::Failed(e.to_string()))?;
             r.map_err(|e| DriveError::Failed(e.to_string()))?;
-            let up = self.enigo.key(enigo::Key::Up, enigo::Direction::Click);
+            let up = self.enigo.key(enigo::Key::UpArrow, enigo::Direction::Click);
             if cfg!(target_os = "macos") {
                 let _ = self.enigo.key(enigo::Key::Meta, enigo::Direction::Release);
                 let _ = self
