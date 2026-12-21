@@ -9,6 +9,8 @@ import { playSound } from "../lib/sounds";
 import { bumpWords } from "../lib/usage";
 import { useChatStore } from "../stores/chat-store";
 import { useSessionStore } from "../stores/session-store";
+import { useToastStore } from "../stores/toast-store";
+import { expandWindow, useUiStore } from "../stores/ui-store";
 import type { InterruptReason } from "../types";
 
 const INTERRUPT_LABELS: Record<InterruptReason, string> = {
@@ -17,6 +19,7 @@ const INTERRUPT_LABELS: Record<InterruptReason, string> = {
   key_pressed: "you pressed a key",
   scrolled: "you scrolled",
   emergency_hotkey: "the emergency hotkey fired",
+  double_tap: "you double-tapped to stop",
   user_pause: "you pressed pause",
 };
 
@@ -48,6 +51,19 @@ export function useSessionEvents() {
         }
         if (event.phase === "paused_by_user") {
           playSound("session-paused");
+        }
+        if (event.phase === "stopped") {
+          // A stopped session surfaces immediately: sound, toast, and the
+          // full window back so the next step is one click away.
+          playSound("session-paused");
+          if (useUiStore.getState().windowMode === "hud") {
+            void expandWindow();
+          }
+          const detail = event.detail ?? "Progress is checkpointed.";
+          useToastStore
+            .getState()
+            .push(`Session stopped — ${detail}`, "info", "toast-info");
+          useChatStore.getState().addLog("info", `Session stopped. ${detail}`);
         }
         if (event.phase === "failed" && event.detail) {
           useChatStore.getState().addError(event.detail);

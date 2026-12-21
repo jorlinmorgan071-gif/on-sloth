@@ -33,6 +33,7 @@ export type InterruptReason =
   | "key_pressed"
   | "scrolled"
   | "emergency_hotkey"
+  | "double_tap"
   | "user_pause";
 
 export interface SessionConfig {

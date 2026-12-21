@@ -27,6 +27,7 @@ use ghosttype_core::types::{
     InterruptReason, ProgressReport, SessionConfig, SessionPhase, SpeedGear, TargetApp,
 };
 use ghosttype_core::word_plan::{shortcut_map, Shortcut, WordTarget};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -124,29 +125,53 @@ pub fn run_session(
     resume_from: Option<Checkpoint>,
 ) {
     let emit = SessionEvents { app };
-    let result = Worker::run(
-        &emit,
-        flags.clone(),
-        control,
-        session_id,
-        config,
-        content,
-        db_path,
-        provider,
-        api_key,
-        resume_from,
-    );
+    // Panic isolation: a crashing worker must never leave the app in the
+    // "a session is already running" state that blocks every future start.
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        Worker::run(
+            &emit,
+            flags.clone(),
+            control,
+            session_id,
+            config,
+            content,
+            db_path,
+            provider,
+            api_key,
+            resume_from,
+        )
+    }));
+    // Read why we stopped (double-tap / hotkey) before the latch resets.
+    let stop_reason = flags.take_stop_reason();
     flags.active.store(false, Ordering::Relaxed);
+    // A finished session must never leave the emergency latch on — the
+    // next session would die instantly on its very first action.
+    flags.reset_emergency();
     match result {
-        Ok(_stats) => {
+        Ok(Ok(_stats)) => {
             emit.status(SessionPhase::Complete, None);
             emit.info("Session complete.");
         }
-        Err(SessionFailure::Stopped) => {
-            emit.status(SessionPhase::Stopped, None);
+        Ok(Err(SessionFailure::Stopped)) => {
+            let detail = match stop_reason {
+                Some(InterruptReason::DoubleTap) => Some(
+                    "Stopped by double-tap — resume from the HUD whenever you're ready.".into(),
+                ),
+                Some(InterruptReason::EmergencyHotkey) => {
+                    Some("Stopped by the emergency hotkey — resume whenever you're ready.".into())
+                }
+                _ => None,
+            };
+            emit.status(SessionPhase::Stopped, detail);
             emit.info("Session stopped. Progress is checkpointed — you can resume.");
         }
-        Err(SessionFailure::Failed(msg)) => {
+        Ok(Err(SessionFailure::Failed(msg))) => {
+            emit.status(SessionPhase::Failed, Some(msg.clone()));
+            emit.error(msg, false, None);
+        }
+        Err(_panic) => {
+            let msg = "The session hit an unexpected error and was recovered — you can start again right away."
+                .to_string();
             emit.status(SessionPhase::Failed, Some(msg.clone()));
             emit.error(msg, false, None);
         }
@@ -277,14 +302,19 @@ impl<'a> Worker<'a> {
 
     fn run_all_passes(&mut self, start_chunk: &mut usize) -> SessionResult {
         // 1. Open (or focus) the target app and let it settle.
-        let word_target = match self.config.target_app {
-            TargetApp::Word => Some(self.open_target_word()?),
-            TargetApp::Excel => {
-                self.open_target_excel()?;
-                None
-            }
-            TargetApp::PowerPoint => Some(self.open_target_powerpoint()?),
+        let (word_target, excel_target) = match self.config.target_app {
+            TargetApp::Word => (Some(self.open_target_word()?), None),
+            TargetApp::Excel => (None, Some(self.open_target_excel()?)),
+            TargetApp::PowerPoint => (Some(self.open_target_powerpoint()?), None),
         };
+
+        // A person starts from a clean page: a brand-new blank document,
+        // maximized — never the last draft that happened to be open.
+        let microsoft = matches!(
+            word_target,
+            Some(WordTarget::MicrosoftWord | WordTarget::MicrosoftPowerPoint)
+        ) || matches!(excel_target, Some(ExcelTarget::MicrosoftExcel));
+        self.begin_fresh_document(microsoft)?;
 
         // 2. Gentle opening choreography: glide the mouse to a neutral spot
         //    (never clicking), so the session visibly "wakes up".
@@ -298,6 +328,11 @@ impl<'a> Worker<'a> {
 
         // 3. The pass loop.
         loop {
+            // From pass two on, the target app comes back to the front —
+            // exactly where a person would put their eyes again.
+            if self.pass > 0 {
+                self.refocus_target()?;
+            }
             let result = match self.config.target_app {
                 TargetApp::Word => {
                     // Endless Refine works on an improved draft after pass one.
@@ -348,12 +383,71 @@ impl<'a> Worker<'a> {
         }
     }
 
+    /// A real person starts from a clean page: a new blank document in the
+    /// target app (Ctrl+N — Office always opens one; LibreOffice already
+    /// opens fresh when launched), then a maximized window so the work is
+    /// the first thing on screen.
+    fn begin_fresh_document(&mut self, microsoft: bool) -> SessionResult {
+        if microsoft {
+            self.info("Opening a new blank document…");
+            self.drive(|input| input.combo(true, false, false, "n"))?;
+            self.drive(|input| input.sleep_interruptible(900))?;
+        } else {
+            self.info("Starting on a fresh document…");
+        }
+        self.info("Maximizing the window…");
+        self.drive(|input| input.maximize_window())?;
+        self.drive(|input| input.sleep_interruptible(500))?;
+        Ok(())
+    }
+
+    /// Bring the target app back to the front. Windows `start` and macOS
+    /// `open -a` re-activate a running app; on Linux the same command would
+    /// spawn a brand-new window, so focus is left untouched there.
+    fn refocus_target(&mut self) -> SessionResult {
+        if cfg!(target_os = "linux") {
+            return Ok(());
+        }
+        let opened = match self.config.target_app {
+            TargetApp::Word => open_word().map(|_| ()),
+            TargetApp::Excel => open_excel().map(|_| ()),
+            TargetApp::PowerPoint => open_powerpoint().map(|_| ()),
+        };
+        if let Err(e) = opened {
+            self.emit
+                .warn(format!("Could not re-focus the target app: {e}"));
+        }
+        self.drive(|input| input.sleep_interruptible(500))?;
+        Ok(())
+    }
+
+    /// A short, natural cursor glide — a person's hand never parks in one
+    /// spot for hours. Runs between chunks and rows, and after every resume.
+    fn stretch_cursor(&mut self) -> SessionResult {
+        if self.config.speed_gear == SpeedGear::InstantFinish {
+            return Ok(());
+        }
+        if let Some((w, h)) = self.input.display_size() {
+            let (fx, fy) = self.flags.mouse_position();
+            let seed = 900 + (self.pass as u32) * 37;
+            let drift = ((self.pass as f64 * 0.37).fract() - 0.5) * 0.16;
+            let (tx, ty) = (
+                f64::from(w) * (0.82 + drift),
+                f64::from(h) * (0.32 + drift.abs()),
+            );
+            let path = ghosttype_core::mousepath::plan_path((fx, fy), (tx, ty), seed);
+            // Cosmetic — a blocked glide must never stop the session.
+            let _ = self.drive(|input| input.move_mouse_smooth(&path));
+        }
+        Ok(())
+    }
+
     fn open_target_word(&mut self) -> Result<WordTarget, SessionFailure> {
         self.info(format!("Opening {}…", self.config.target_app.label()));
         match open_word() {
             Ok(target) => {
                 self.info(format!("Focused {}.", word_target_label(target)));
-                self.drive(|input| input.sleep_interruptible(1800))?;
+                self.drive(|input| input.sleep_interruptible(1200))?;
                 Ok(target)
             }
             Err(e) => {
@@ -369,7 +463,7 @@ impl<'a> Worker<'a> {
         match open_powerpoint() {
             Ok(target) => {
                 self.info(format!("Focused {}.", word_target_label(target)));
-                self.drive(|input| input.sleep_interruptible(1800))?;
+                self.drive(|input| input.sleep_interruptible(1200))?;
                 Ok(target)
             }
             Err(e) => {
@@ -380,13 +474,13 @@ impl<'a> Worker<'a> {
         }
     }
 
-    fn open_target_excel(&mut self) -> Result<(), SessionFailure> {
+    fn open_target_excel(&mut self) -> Result<ExcelTarget, SessionFailure> {
         self.info(format!("Opening {}…", self.config.target_app.label()));
         match open_excel() {
             Ok(target) => {
                 self.info(format!("Focused {}.", target.label()));
-                self.drive(|input| input.sleep_interruptible(1800))?;
-                Ok(())
+                self.drive(|input| input.sleep_interruptible(1200))?;
+                Ok(target)
             }
             Err(e) => {
                 self.emit
@@ -432,7 +526,7 @@ impl<'a> Worker<'a> {
         });
         self.emit.status(
             SessionPhase::PausedByUser,
-            Some("Froze on user input — resume any time.".into()),
+            Some("Froze on user input — press Resume to continue, or double-tap to stop.".into()),
         );
         self.timer.pause(now_ms());
         loop {
@@ -447,6 +541,10 @@ impl<'a> Worker<'a> {
         self.timer.resume(now_ms());
         self.emit
             .status(SessionPhase::Working, Some("Resumed.".into()));
+        // Wake up like a person would: the hand drifts, the eyes go back
+        // to the document, and the cursor keeps moving from here on.
+        self.stretch_cursor()?;
+        self.refocus_target()?;
         Ok(())
     }
 
@@ -597,6 +695,10 @@ impl<'a> Worker<'a> {
         let shortcuts = shortcut_map(word_target);
         let total_chunks = chunks.len();
         for (chunk_index, chunk_text) in chunks.iter().enumerate().skip(start_chunk) {
+            // Every few chunks the hand drifts a little, like a real person's.
+            if chunk_index % 3 == 2 {
+                self.stretch_cursor()?;
+            }
             // The "thinking" beat before typing.
             self.emit.status(
                 SessionPhase::Thinking,
@@ -730,6 +832,9 @@ impl<'a> Worker<'a> {
         self.emit
             .status(SessionPhase::Working, Some("Typing data rows…".into()));
         for (r, row) in plan.rows.iter().enumerate() {
+            if r % 4 == 3 {
+                self.stretch_cursor()?;
+            }
             self.navigate_to(r + 1, 0, step_delay)?;
             for (c, cell) in row.iter().enumerate() {
                 if c > 0 {

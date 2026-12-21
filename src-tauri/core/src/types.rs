@@ -174,6 +174,8 @@ pub enum InterruptReason {
     Scrolled,
     /// The emergency hotkey (Esc / Ctrl+Shift+Space).
     EmergencyHotkey,
+    /// The user double-tapped anywhere — instant full stop.
+    DoubleTap,
     /// The user pressed Pause in the HUD/chat.
     UserPause,
 }

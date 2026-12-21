@@ -4,7 +4,7 @@
 //! millisecond the user moves the mouse, clicks, scrolls or presses any key
 //! while GhostType is driving, the bot freezes mid-action, releases control
 //! and switches to a paused state. The emergency hotkey (Ctrl+Shift+Space)
-//! stops the session outright from anywhere.
+//! or a double-tap anywhere stops the session outright with a notification.
 //!
 //! Distinguishing self from user: while GhostType injects its own synthetic
 //! input (`injecting` flag) events are ignored, plus a short tail grace so
@@ -17,13 +17,28 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+/// A deliberate mouse travel (px) before a move counts as "the user wants
+/// control back" — jitter while a hand rests on the mouse must not re-pause
+/// a resumed session.
+pub const MOUSE_MOVE_THRESHOLD_PX: f64 = 30.0;
+
+/// Two clicks within this window = double-tap = full stop.
+pub const DOUBLE_TAP_WINDOW_MS: u128 = 400;
+
+/// True when the two clicks are a double-tap (a full-stop gesture).
+pub fn is_double_tap(previous: Instant, now: Instant) -> bool {
+    now.duration_since(previous).as_millis() <= DOUBLE_TAP_WINDOW_MS
+}
+
 /// Shared interrupt state between the hook thread, the session worker and
 /// the Tauri commands.
 pub struct InterruptFlags {
     /// User activity was detected → the bot must freeze.
     paused: AtomicBool,
-    /// The emergency hotkey fired → stop the session.
+    /// The emergency hotkey fired or a double-tap happened → stop the session.
     emergency: AtomicBool,
+    /// Why the session was stopped outright (double-tap / hotkey), if it was.
+    stop_reason: Mutex<Option<InterruptReason>>,
     /// A session is actively driving input right now.
     pub active: AtomicBool,
     /// GhostType itself is injecting input at this moment.
@@ -50,6 +65,7 @@ impl InterruptFlags {
         Self {
             paused: AtomicBool::new(false),
             emergency: AtomicBool::new(false),
+            stop_reason: Mutex::new(None),
             active: AtomicBool::new(false),
             injecting: AtomicBool::new(false),
             grace_until: Mutex::new(None),
@@ -88,7 +104,7 @@ impl InterruptFlags {
     pub fn resume(&self) {
         self.paused.store(false, Ordering::Relaxed);
         *self.pause_reason.lock().unwrap() = None;
-        *self.grace_until.lock().unwrap() = Some(Instant::now() + Duration::from_millis(900));
+        *self.grace_until.lock().unwrap() = Some(Instant::now() + Duration::from_millis(1500));
     }
 
     /// The user pressed Pause in the UI (not a hardware input).
@@ -101,8 +117,20 @@ impl InterruptFlags {
         self.emergency.store(true, Ordering::Relaxed);
     }
 
+    /// Stop the session outright and remember why (for the notification).
+    pub fn trigger_stop(&self, reason: InterruptReason) {
+        *self.stop_reason.lock().unwrap() = Some(reason);
+        self.emergency.store(true, Ordering::Relaxed);
+    }
+
+    /// Consume the recorded stop reason, if any.
+    pub fn take_stop_reason(&self) -> Option<InterruptReason> {
+        self.stop_reason.lock().unwrap().take()
+    }
+
     pub fn reset_emergency(&self) {
         self.emergency.store(false, Ordering::Relaxed);
+        *self.stop_reason.lock().unwrap() = None;
     }
 
     /// True while we should ignore physical input events (self-injection).
@@ -168,17 +196,28 @@ pub fn spawn_listener(
     std::thread::spawn(move || {
         let mut ctrl = false;
         let mut shift = false;
+        let mut last_click: Option<Instant> = None;
         let result = rdev::listen(move |event| {
             match event.event_type {
                 rdev::EventType::MouseMove { x, y } => {
                     let (lx, ly) = flags.mouse_position();
                     flags.set_mouse_position(x, y);
                     let moved = (x - lx).abs() + (y - ly).abs();
-                    if moved > 6.0 {
+                    if moved > MOUSE_MOVE_THRESHOLD_PX {
                         flags.trigger_pause(InterruptReason::MouseMoved);
                     }
                 }
-                rdev::EventType::ButtonPress(_) => {
+                rdev::EventType::ButtonPress(button) => {
+                    // Double-tap anywhere = full stop (with a notification).
+                    if button == rdev::Button::Left {
+                        let now = Instant::now();
+                        if last_click.is_some_and(|prev| is_double_tap(prev, now)) {
+                            flags.trigger_stop(InterruptReason::DoubleTap);
+                            last_click = None;
+                        } else {
+                            last_click = Some(now);
+                        }
+                    }
                     flags.trigger_pause(InterruptReason::MouseClicked)
                 }
                 rdev::EventType::Wheel { .. } => flags.trigger_pause(InterruptReason::Scrolled),
@@ -215,6 +254,29 @@ pub fn spawn_listener(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn double_tap_window_logic() {
+        use super::*;
+        let now = Instant::now();
+        assert!(is_double_tap(now - Duration::from_millis(120), now));
+        assert!(is_double_tap(now - Duration::from_millis(399), now));
+        assert!(!is_double_tap(now - Duration::from_millis(401), now));
+        assert!(!is_double_tap(now - Duration::from_millis(2000), now));
+    }
+
+    #[test]
+    fn stop_reason_round_trips() {
+        let flags = InterruptFlags::new();
+        assert_eq!(flags.take_stop_reason(), None);
+        flags.trigger_stop(InterruptReason::DoubleTap);
+        assert_eq!(flags.take_stop_reason(), Some(InterruptReason::DoubleTap));
+        assert_eq!(flags.take_stop_reason(), None);
+        flags.trigger_stop(InterruptReason::EmergencyHotkey);
+        flags.reset_emergency();
+        assert!(!flags.emergency());
+        assert_eq!(flags.take_stop_reason(), None);
+    }
+
     use super::*;
 
     #[test]

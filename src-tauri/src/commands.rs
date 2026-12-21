@@ -490,9 +490,33 @@ async fn spawn_session(
     app: AppHandle,
     resume_from: Option<ghosttype_core::checkpoints::Checkpoint>,
 ) -> Result<String, String> {
+    // A new session always supersedes a live one: "redo it" must simply
+    // work. Stop the current session, wait briefly for its final
+    // checkpoint, and force-clear the latch if its thread already died
+    // (a crashed worker must never block the next start).
     if state.flags.active.load(Ordering::Relaxed) {
-        return Err("A session is already running — stop it first.".into());
+        if let Some(handle) = state.session.lock().unwrap().as_ref() {
+            handle.control.stop.store(true, Ordering::Relaxed);
+        }
+        state.flags.trigger_emergency();
+        let flags = state.flags.clone();
+        let settled = tauri::async_runtime::spawn_blocking(move || {
+            for _ in 0..40 {
+                if !flags.active.load(Ordering::Relaxed) {
+                    return true;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            !flags.active.load(Ordering::Relaxed)
+        })
+        .await
+        .unwrap_or(false);
+        if !settled {
+            state.flags.active.store(false, Ordering::Relaxed);
+        }
     }
+    // A brand-new session starts from a clean slate, always.
+    state.flags.reset_emergency();
 
     // Gather the provider config + key off the UI thread.
     let provider = {
@@ -560,10 +584,17 @@ pub fn resume_session_input(state: State<AppState>) -> Result<(), String> {
 #[tauri::command]
 pub fn stop_session(state: State<AppState>) -> Result<(), String> {
     if !state.flags.active.load(Ordering::Relaxed) {
+        *state.session.lock().unwrap() = None;
         return Ok(());
     }
-    if let Some(handle) = state.session.lock().unwrap().as_ref() {
-        handle.control.stop.store(true, Ordering::Relaxed);
+    {
+        let mut slot = state.session.lock().unwrap();
+        if let Some(handle) = slot.as_ref() {
+            handle.control.stop.store(true, Ordering::Relaxed);
+        }
+        // The worker thread ends on its own; release the slot so no command
+        // can talk to a dead session again.
+        *slot = None;
     }
     // Wake the worker immediately if it is mid-sleep.
     state.flags.trigger_emergency();

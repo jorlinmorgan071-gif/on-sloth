@@ -161,9 +161,15 @@ impl InputBot {
         self.sleep_interruptible(delay_ms)
     }
 
-    /// Press a key combo from the shortcut map, e.g. ctrl+`Home`.
+    /// Press a key combo from the shortcut map, e.g. ctrl+`Home`. The maps
+    /// speak Windows/Linux Ctrl; on macOS that role belongs to the Cmd key.
     pub fn combo(&mut self, ctrl: bool, alt: bool, shift: bool, key_name: &str) -> DriveResult<()> {
         self.check()?;
+        // The shortcut maps' "ctrl" means the platform's primary modifier.
+        #[cfg(target_os = "macos")]
+        let (ctrl, cmd) = (false, ctrl);
+        #[cfg(not(target_os = "macos"))]
+        let cmd = false;
         let key = parse_key(key_name).ok_or_else(|| {
             DriveError::Failed(format!("unknown key in shortcut map: {key_name}"))
         })?;
@@ -171,6 +177,11 @@ impl InputBot {
             if ctrl {
                 self.enigo
                     .key(enigo::Key::Control, enigo::Direction::Press)
+                    .map_err(|e| DriveError::Failed(e.to_string()))?;
+            }
+            if cmd {
+                self.enigo
+                    .key(enigo::Key::Meta, enigo::Direction::Press)
                     .map_err(|e| DriveError::Failed(e.to_string()))?;
             }
             if alt {
@@ -195,7 +206,44 @@ impl InputBot {
                     .enigo
                     .key(enigo::Key::Control, enigo::Direction::Release);
             }
+            if cmd {
+                let _ = self.enigo.key(enigo::Key::Meta, enigo::Direction::Release);
+            }
             r.map_err(|e| DriveError::Failed(e.to_string()))
+        })
+    }
+
+    /// Maximize the focused window: Win+Up on Windows/Linux,
+    /// Ctrl+Cmd+F (fullscreen) on macOS — so the target app is the first
+    /// thing on screen while GhostType types, like a person presenting.
+    pub fn maximize_window(&mut self) -> DriveResult<()> {
+        self.check()?;
+        inject_guarded(&self.flags, || {
+            let (m, r) = if cfg!(target_os = "macos") {
+                // Ctrl+Cmd+F toggles macOS fullscreen.
+                (
+                    self.enigo.key(enigo::Key::Control, enigo::Direction::Press),
+                    self.enigo.key(enigo::Key::Meta, enigo::Direction::Press),
+                )
+            } else {
+                // Win/Super + Up maximizes.
+                (
+                    self.enigo.key(enigo::Key::Meta, enigo::Direction::Press),
+                    Ok(()),
+                )
+            };
+            m.map_err(|e| DriveError::Failed(e.to_string()))?;
+            r.map_err(|e| DriveError::Failed(e.to_string()))?;
+            let up = self.enigo.key(enigo::Key::Up, enigo::Direction::Click);
+            if cfg!(target_os = "macos") {
+                let _ = self.enigo.key(enigo::Key::Meta, enigo::Direction::Release);
+                let _ = self
+                    .enigo
+                    .key(enigo::Key::Control, enigo::Direction::Release);
+            } else {
+                let _ = self.enigo.key(enigo::Key::Meta, enigo::Direction::Release);
+            }
+            up.map_err(|e| DriveError::Failed(e.to_string()))
         })
     }
 

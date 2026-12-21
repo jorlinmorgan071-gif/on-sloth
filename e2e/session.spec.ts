@@ -59,6 +59,65 @@ test.describe("live session choreography (simulated backend)", () => {
     assertClean(report, testInfo);
   });
 
+  test("stops mid-session, restarts immediately and stops again — no reload, no stuck state", async (
+    { page },
+    testInfo,
+  ) => {
+    const report = attachCleanliness(page);
+    await page.goto("/");
+
+    await humanClick(
+      page,
+      page.getByRole("button", { name: /load a sample essay/i }),
+    );
+    await expect(
+      page.getByRole("button", { name: /start typing session/i }),
+    ).toBeVisible({ timeout: 15_000 });
+    await page.waitForTimeout(1600);
+    await humanClick(page, page.getByRole("button", { name: "Fast-forward" }), {
+      hoverFirst: false,
+    });
+    await humanClick(
+      page,
+      page.getByRole("button", { name: /start typing session/i }),
+      { hoverFirst: false },
+    );
+    await expect(page.getByRole("button", { name: "Stop session" })).toBeVisible({
+      timeout: 15_000,
+    });
+
+    // Stop mid-session.
+    await humanClick(page, page.getByRole("button", { name: "Stop session" }));
+    await expect(page.getByRole("tab", { name: "Chat" })).toBeVisible({
+      timeout: 15_000,
+    });
+    // The stop surfaces as a notification.
+    await expect(page.getByText(/session stopped/i).first()).toBeVisible({
+      timeout: 10_000,
+    });
+
+    // "Redo it" — a brand-new session starts right away, no reload.
+    await humanClick(
+      page,
+      page.getByRole("button", { name: /start typing session/i }),
+      { hoverFirst: false },
+    );
+    await expect(page.getByRole("button", { name: "Stop session" })).toBeVisible({
+      timeout: 15_000,
+    });
+    await page.screenshot({ path: `${SCREEN_DIR}/13-restarted-after-stop.png` });
+
+    // And it stops cleanly once more.
+    await humanClick(page, page.getByRole("button", { name: "Stop session" }));
+    await expect(page.getByRole("tab", { name: "Chat" })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(
+      page.getByRole("button", { name: /start typing session/i }),
+    ).toBeVisible();
+    assertClean(report, testInfo);
+  });
+
   test("an empty chat shows honest empty states, not dead clicks", async (
     { page },
     testInfo,

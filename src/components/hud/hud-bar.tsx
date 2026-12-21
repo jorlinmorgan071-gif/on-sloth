@@ -37,7 +37,7 @@ const PHASE_LABELS: Record<string, string> = {
   awaiting_confirmation: "Ready",
   working: "Working",
   thinking: "Thinking",
-  paused_by_user: "Paused by you",
+  paused_by_user: "Paused by you — double-tap stops",
   complete: "Complete",
   stopped: "Stopped",
   failed: "Failed",
