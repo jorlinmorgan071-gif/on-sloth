@@ -103,6 +103,37 @@ the tail-grace window may be attributed to the bot.
 
 ## Getting started
 
+### First run on your PC (from the GitHub ZIP, Windows)
+
+> **If `npm install` says "Could not read package.json"** — you are one
+> folder too high. Windows' "Extract All" unpacks GitHub's ZIP into
+> `on-sloth-main\on-sloth-main\` (a folder inside a folder). The inner
+> one — the one that contains `package.json` and `setup.bat` — is the real
+> project:
+>
+> ```bat
+> cd "C:\Users\jorli\Downloads\on-sloth-main\on-sloth-main"
+> setup.bat
+> npm run dev
+> ```
+
+From inside that folder, `setup.bat` does everything with clear progress:
+it checks **Node.js** and **Rust** (and says exactly what to install if one
+is missing), runs `npm install`, and prints **SETUP COMPLETE**. Then:
+
+- **`npm run dev`** — start the desktop app. You always know where you are:
+  - `[1/3] Dependencies — OK`
+  - `[2/3] Starting the Vite dev server and compiling the Rust app…`
+    (first build takes 3–10 minutes, later starts are seconds)
+  - A big **`GHOSTTYPE IS RUNNING`** banner the moment the app window
+    opens — that is the "everything is installed and built" signal.
+  - If something fails, `[X]` lines explain the most likely cause (missing
+    Rust, missing "Desktop development with C++" in Visual Studio, or a
+    port already in use).
+- **`npm run build:app`** — build the installer; ends with
+  **BUILD COMPLETE** and the exact `.msi`/`.exe` file path.
+- **`npm run dev:web`** — browser-only preview (no Rust, no typing).
+
 ### Prerequisites
 
 - **Node.js ≥ 22.12** and npm
@@ -124,19 +155,22 @@ the tail-grace window may be attributed to the bot.
 ### Run in development
 
 ```bash
-npm install
-npm run tauri dev
+npm run dev
 ```
 
-The first run compiles the Rust workspace (a few minutes).
+Phased output with a `GHOSTTYPE IS RUNNING` banner when the window opens
+(see "First run on your PC" above). Dependencies auto-install on first
+run. Raw passthrough without the banners: `npm run dev:raw` (plain
+`tauri dev`); browser-only preview: `npm run dev:web`.
 
 ### Build a release binary
 
 ```bash
-npm run tauri build
+npm run build:app
 ```
 
-Installers land in `src-tauri/target/release/bundle/`.
+Ends with **BUILD COMPLETE** and the installer paths. Installers land in
+`src-tauri/target/release/bundle/`.
 
 ### Tests, lint and typecheck
 
