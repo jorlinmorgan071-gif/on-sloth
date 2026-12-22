@@ -88,6 +88,7 @@ pub fn parse_key(name: &str) -> Option<enigo::Key> {
         "Delete" => enigo::Key::Delete,
         "Backspace" => enigo::Key::Backspace,
         "Escape" => enigo::Key::Escape,
+        "F12" => enigo::Key::F12,
         _ => return None,
     })
 }
@@ -134,8 +135,18 @@ impl InputBot {
         }
     }
 
-    /// Type a single character with its cadence delay.
-    pub fn type_char(&mut self, ch: char, delay_ms: u32) -> DriveResult<()> {
+    /// Type a single character **atomically**.
+    ///
+    /// The cadence delay is NOT inside this call: the session drives the
+    /// delay separately via [`Self::sleep_interruptible`]. That split is the
+    /// fix for the doubled-character bug: when a user-input freeze landed in
+    /// the post-key sleep, the old combined "type + sleep" action was
+    /// retried whole — sending the character a second time into the
+    /// document. Now a retry can only re-run an action that never sent a
+    /// key: either the interrupt check fires *before* the send (nothing was
+    /// typed yet) or the send completed and the sleep runs as its own,
+    /// safely-repeatable action.
+    pub fn tap(&mut self, ch: char) -> DriveResult<()> {
         self.check()?;
         let key = if ch == '\n' {
             enigo::Key::Return
@@ -146,19 +157,28 @@ impl InputBot {
             self.enigo
                 .key(key, enigo::Direction::Click)
                 .map_err(|e| DriveError::Failed(e.to_string()))
-        })?;
-        self.sleep_interruptible(delay_ms)
+        })
     }
 
-    /// Press Backspace once.
-    pub fn backspace(&mut self, delay_ms: u32) -> DriveResult<()> {
+    /// Press Backspace once, **atomically** (see [`Self::tap`]).
+    pub fn tap_backspace(&mut self) -> DriveResult<()> {
         self.check()?;
         inject_guarded(&self.flags, || {
             self.enigo
                 .key(enigo::Key::Backspace, enigo::Direction::Click)
                 .map_err(|e| DriveError::Failed(e.to_string()))
-        })?;
-        self.sleep_interruptible(delay_ms)
+        })
+    }
+
+    /// Send a whole run of text instantly and **atomically** (Instant-Finish
+    /// gear / formula entry). Pause the cadence after it, not inside it.
+    pub fn text_blob(&mut self, text: &str) -> DriveResult<()> {
+        self.check()?;
+        inject_guarded(&self.flags, || {
+            self.enigo
+                .text(text)
+                .map_err(|e| DriveError::Failed(e.to_string()))
+        })
     }
 
     /// Press a key combo from the shortcut map, e.g. ctrl+`Home`. The maps
@@ -247,14 +267,10 @@ impl InputBot {
         })
     }
 
-    /// Type a run of text instantly (Instant-Finish gear / formula entry).
+    /// Type a run of text instantly — deprecated in favor of the atomic
+    /// [`Self::text_blob`] + a separate [`Self::sleep_interruptible`].
     pub fn type_fast(&mut self, text: &str, pause_ms: u32) -> DriveResult<()> {
-        self.check()?;
-        inject_guarded(&self.flags, || {
-            self.enigo
-                .text(text)
-                .map_err(|e| DriveError::Failed(e.to_string()))
-        })?;
+        self.text_blob(text)?;
         self.sleep_interruptible(pause_ms)
     }
 
@@ -325,6 +341,7 @@ mod tests {
             "DownArrow",
             "LeftArrow",
             "RightArrow",
+            "F12",
         ] {
             assert!(parse_key(name).is_some(), "missing key: {name}");
         }

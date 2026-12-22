@@ -89,7 +89,15 @@ pub struct AppSettings {
     pub provider: Option<ProviderConfig>,
     pub theme: String,
     /// Last chosen voice profile name, for the sidebar's saved profiles.
+    #[serde(default)]
     pub last_voice_profile: Option<String>,
+    /// Occasional human slip-ups during live typing (off by default).
+    #[serde(default)]
+    pub typing_slips: Option<bool>,
+    /// What happens to the window when a session ends:
+    /// "hud" (stay as the floating pill) or "window" (restore the full app).
+    #[serde(default)]
+    pub after_session_end: Option<String>,
 }
 
 impl Default for AppSettings {
@@ -98,6 +106,8 @@ impl Default for AppSettings {
             provider: None,
             theme: "dark".into(),
             last_voice_profile: None,
+            typing_slips: Some(false),
+            after_session_end: Some("hud".into()),
         }
     }
 }
@@ -109,6 +119,27 @@ impl Default for AppSettings {
 pub struct StartContentPayload {
     pub title: String,
     pub source_text: String,
+}
+
+/// What a stopped session would continue with — the frontend shows this
+/// BEFORE resuming so the user always has the final say.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResumePreview {
+    /// False when no checkpoint exists for that session id.
+    pub exists: bool,
+    pub session_id: String,
+    pub title: String,
+    pub target_app: ghosttype_core::types::TargetApp,
+    pub words_typed: u64,
+    pub cells_filled: u64,
+    /// The chunk the checkpoint sits on (the next one to type).
+    pub chunk_index: usize,
+    pub total_chunks: usize,
+    /// Words already typed inside the checkpointed chunk.
+    pub offset_in_chunk: usize,
+    pub pass: usize,
+    pub updated_at_ms: u64,
 }
 
 /// Convenience: wrap a ProgressReport into a JSON-serializable event.
@@ -152,5 +183,39 @@ mod tests {
         let s = AppSettings::default();
         assert!(s.provider.is_none());
         assert_eq!(s.theme, "dark");
+        // New fields default to flawless typing + staying as the HUD pill.
+        assert_eq!(s.typing_slips, Some(false));
+        assert_eq!(s.after_session_end, Some("hud".to_string()));
+    }
+
+    #[test]
+    fn old_settings_json_still_deserializes() {
+        // Settings written before the new fields existed must keep loading.
+        let legacy = r#"{"provider":null,"theme":"light","lastVoiceProfile":null}"#;
+        let parsed: AppSettings = serde_json::from_str(legacy).expect("legacy settings load");
+        assert_eq!(parsed.theme, "light");
+        assert_eq!(parsed.typing_slips, None);
+        assert_eq!(parsed.after_session_end, None);
+    }
+
+    #[test]
+    fn resume_preview_serializes_camel_case() {
+        let p = ResumePreview {
+            exists: true,
+            session_id: "s1".into(),
+            title: "Q3 memo".into(),
+            target_app: ghosttype_core::types::TargetApp::Word,
+            words_typed: 512,
+            cells_filled: 0,
+            chunk_index: 3,
+            total_chunks: 12,
+            offset_in_chunk: 40,
+            pass: 0,
+            updated_at_ms: 1234,
+        };
+        let json = serde_json::to_string(&p).unwrap();
+        assert!(json.contains("\"wordsTyped\":512"));
+        assert!(json.contains("\"chunkIndex\":3"));
+        assert!(json.contains("\"targetApp\":\"word\""));
     }
 }
