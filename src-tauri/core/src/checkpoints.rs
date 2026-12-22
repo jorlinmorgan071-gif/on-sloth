@@ -38,6 +38,11 @@ pub struct Checkpoint {
     /// The source content the session runs on, so a full app restart can
     /// resume the work exactly where it stopped.
     pub content: Option<SessionContentSnapshot>,
+    /// Mid-chunk snapshots only: the exact text still to type in the
+    /// current chunk, so a resume continues with a perfect seam (the
+    /// checkpoint's content stores the raw source, not the humanized text).
+    #[serde(default)]
+    pub partial_text: Option<String>,
 }
 
 /// The resumable content payload.
@@ -85,6 +90,7 @@ impl Checkpoint {
             style_sheet: StyleSheet::default(),
             updated_at_ms: now,
             content: Some(content),
+            partial_text: None,
         }
     }
 }
@@ -102,6 +108,7 @@ mod tests {
             voice_style: VoiceStyle::Casual,
             duration_secs: Some(900),
             style_sample: None,
+            human_slips: false,
         }
     }
 
@@ -123,6 +130,7 @@ mod tests {
         cp.words_typed = 8412;
         cp.remaining_ms = Some(123_456);
         cp.style_sheet.key_terms = vec!["mycelium".into(), "canopy".into()];
+        cp.partial_text = Some("the rest of the paragraph".into());
 
         let json = serde_json::to_string(&cp).unwrap();
         let back: Checkpoint = serde_json::from_str(&json).unwrap();
@@ -135,6 +143,20 @@ mod tests {
         assert_eq!(back.remaining_ms, Some(123_456));
         assert_eq!(back.style_sheet.key_terms, vec!["mycelium", "canopy"]);
         assert_eq!(back.config, demo_config());
+        assert_eq!(
+            back.partial_text.as_deref(),
+            Some("the rest of the paragraph")
+        );
+    }
+
+    #[test]
+    fn legacy_checkpoints_without_partial_text_still_load() {
+        // JSON written before `partialText` existed must keep loading.
+        let cp = Checkpoint::initial("s".into(), demo_config(), 1, demo_snapshot());
+        let mut json = serde_json::to_value(&cp).unwrap();
+        json.as_object_mut().unwrap().remove("partialText");
+        let back: Checkpoint = serde_json::from_value(json).expect("legacy checkpoint loads");
+        assert!(back.partial_text.is_none());
     }
 
     #[test]

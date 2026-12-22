@@ -92,7 +92,18 @@ fn pause_action(lo: f64, hi: f64, rng: &mut Rng) -> TapAction {
 ///
 /// The plan is deterministic for a given `(text, gear, seed)` triple so that a
 /// session can be checkpointed and resumed into the exact same rhythm.
+/// Occasional slip-ups are enabled — see [`plan_typing_opts`] to disable them.
 pub fn plan_typing(text: &str, gear: SpeedGear, seed: u64) -> TypingPlan {
+    plan_typing_opts(text, gear, seed, true)
+}
+
+/// Plan a typing stream with explicit control over human slip-ups.
+///
+/// With `slips = false` the stream is flawless: every character lands exactly
+/// once, nothing is backspaced. With `slips = true` a small share of words is
+/// typed wrong and corrected, like a real person. Either way the net text
+/// always reproduces the source (see the tests).
+pub fn plan_typing_opts(text: &str, gear: SpeedGear, seed: u64, slips: bool) -> TypingPlan {
     let mut rng = Rng::new(seed);
     let wpm = wpm_for_gear(gear, &mut rng);
     let base = base_delay_ms(wpm);
@@ -116,10 +127,13 @@ pub fn plan_typing(text: &str, gear: SpeedGear, seed: u64) -> TypingPlan {
         if paragraph.trim().is_empty() {
             continue;
         }
-        for word in paragraph.split_whitespace() {
+        let words: Vec<&str> = paragraph.split_whitespace().collect();
+        for (wi, word) in words.iter().copied().enumerate() {
             // Occasional realistic self-correction on the current word: type a
             // mistaken prefix, erase it, take a beat, then type the real word.
-            let typo_chance = if gear == SpeedGear::Cinematic {
+            let typo_chance = if !slips {
+                0.0
+            } else if gear == SpeedGear::Cinematic {
                 0.02
             } else {
                 0.004
@@ -140,8 +154,11 @@ pub fn plan_typing(text: &str, gear: SpeedGear, seed: u64) -> TypingPlan {
             for ch in word.chars() {
                 actions.push(key_action(ch, 1.0, base, &mut rng));
             }
-            // Space between words: slightly longer than an average key.
-            actions.push(key_action(' ', 1.25, base, &mut rng));
+            // Space between words (never after the last word of a
+            // paragraph — no trailing space lands in the document).
+            if wi + 1 < words.len() {
+                actions.push(key_action(' ', 1.25, base, &mut rng));
+            }
             // Rare mid-sentence fumble pause.
             let fumble_chance = if gear == SpeedGear::Cinematic {
                 0.008
@@ -329,6 +346,33 @@ mod tests {
     }
 
     #[test]
+    fn flawless_mode_never_mistypes() {
+        let text = (0..120)
+            .map(|i| format!("Word number {i} with some letters to type here."))
+            .collect::<Vec<_>>()
+            .join(" ");
+        for seed in 0..12u64 {
+            let plan = plan_typing_opts(&text, SpeedGear::Cinematic, seed, false);
+            assert!(
+                !plan
+                    .actions
+                    .iter()
+                    .any(|a| matches!(a, TapAction::Backspace { .. })),
+                "seed {seed} produced corrections in flawless mode"
+            );
+            assert_eq!(normalize(&net_text(&plan)), normalize(&text));
+        }
+        // Slip mode still corrects (statistically certain over 120 words).
+        let any = (0..12u64).any(|seed| {
+            let plan = plan_typing_opts(&text, SpeedGear::Cinematic, seed, true);
+            plan.actions
+                .iter()
+                .any(|a| matches!(a, TapAction::Backspace { .. }))
+        });
+        assert!(any, "slip mode lost its self-corrections");
+    }
+
+    #[test]
     fn instant_finish_has_no_per_character_actions() {
         let plan = plan_typing(
             "Some rather long text that would normally take a while.",
@@ -337,6 +381,24 @@ mod tests {
         );
         assert!(plan.actions.is_empty());
         assert!(plan.estimated_ms < 2000);
+    }
+
+    #[test]
+    fn no_trailing_space_after_the_last_word() {
+        let plan = plan_typing_opts("Hello world.", SpeedGear::Cinematic, 3, false);
+        // The stream must end with '.', not a space: spaces only sit BETWEEN
+        // words so nothing invisible lands at a paragraph's end.
+        let mut last_key = None;
+        for a in &plan.actions {
+            if let TapAction::Key { ch, .. } = a {
+                if *ch != '\n' {
+                    last_key = Some(*ch);
+                }
+            }
+        }
+        assert_eq!(last_key, Some('.'));
+        let net = net_text(&plan);
+        assert!(net.trim_end().ends_with('.'));
     }
 
     #[test]

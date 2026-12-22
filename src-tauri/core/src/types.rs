@@ -99,6 +99,10 @@ pub struct SessionConfig {
     pub duration_secs: Option<u64>,
     /// Optional writing sample used when `voice_style` is `StyleClone`.
     pub style_sample: Option<String>,
+    /// Occasional human slip-ups (typed wrong, fixed with backspaces).
+    /// Off by default — most users want flawless text.
+    #[serde(default)]
+    pub human_slips: bool,
 }
 
 impl Default for SessionConfig {
@@ -110,6 +114,7 @@ impl Default for SessionConfig {
             voice_style: VoiceStyle::Casual,
             duration_secs: Some(60 * 60),
             style_sample: None,
+            human_slips: false,
         }
     }
 }
@@ -222,6 +227,7 @@ mod tests {
             voice_style: VoiceStyle::StyleClone,
             duration_secs: None,
             style_sample: Some("sample".into()),
+            human_slips: true,
         };
         let json = serde_json::to_string(&cfg).unwrap();
         assert!(json.contains("\"targetApp\":\"excel\""));

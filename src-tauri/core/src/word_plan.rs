@@ -25,7 +25,9 @@ pub enum WordTarget {
 pub enum Shortcut {
     Heading1,
     Heading2,
+    Heading3,
     BodyText,
+    BulletList,
     Bold,
     Italic,
     SelectAll,
@@ -137,12 +139,21 @@ pub fn shortcut_map(
         WordTarget::MicrosoftWord => {
             ins(&mut map, Heading1, true, true, false, "1");
             ins(&mut map, Heading2, true, true, false, "2");
+            ins(&mut map, Heading3, true, true, false, "3");
+            // Ctrl+Shift+L toggles the bullet list, Ctrl+Shift+N returns to
+            // Normal style (after a heading, Word would keep heading style).
+            ins(&mut map, BulletList, true, false, true, "l");
+            ins(&mut map, BodyText, true, false, true, "n");
             ins(&mut map, Bold, true, false, false, "b");
             ins(&mut map, Italic, true, false, false, "i");
         }
         WordTarget::LibreOfficeWriter => {
             ins(&mut map, Heading1, true, false, false, "1");
             ins(&mut map, Heading2, true, false, false, "2");
+            ins(&mut map, Heading3, true, false, false, "3");
+            // Writer toggles bullets with Shift+F12; Ctrl+0 is body text.
+            ins(&mut map, BulletList, false, false, true, "F12");
+            ins(&mut map, BodyText, true, false, false, "0");
             ins(&mut map, Bold, true, false, false, "b");
             ins(&mut map, Italic, true, false, false, "i");
         }
@@ -161,7 +172,6 @@ pub fn shortcut_map(
     ins(&mut map, PageDown, false, false, false, "PageDown");
     ins(&mut map, PageUp, false, false, false, "PageUp");
     ins(&mut map, Newline, false, false, false, "Return");
-    ins(&mut map, BodyText, true, false, false, "0");
     map
 }
 
@@ -235,6 +245,19 @@ mod tests {
             Some(&(true, true, false, "1".to_string()))
         );
         assert_eq!(
+            map.get(&Shortcut::Heading3),
+            Some(&(true, true, false, "3".to_string()))
+        );
+        // Bullets: Ctrl+Shift+L. Back to body: Ctrl+Shift+N.
+        assert_eq!(
+            map.get(&Shortcut::BulletList),
+            Some(&(true, false, true, "l".to_string()))
+        );
+        assert_eq!(
+            map.get(&Shortcut::BodyText),
+            Some(&(true, false, true, "n".to_string()))
+        );
+        assert_eq!(
             map.get(&Shortcut::Save),
             Some(&(true, false, false, "s".to_string()))
         );
@@ -251,6 +274,10 @@ mod tests {
             map.get(&Shortcut::Heading1),
             Some(&(true, false, false, "1".to_string()))
         );
+        assert_eq!(
+            map.get(&Shortcut::BulletList),
+            Some(&(false, false, true, "F12".to_string()))
+        );
     }
 
     #[test]
@@ -266,6 +293,8 @@ mod tests {
                 Shortcut::Newline,
                 Shortcut::Bold,
                 Shortcut::Italic,
+                Shortcut::BodyText,
+                Shortcut::BulletList,
             ] {
                 assert!(map.contains_key(&kind), "{kind:?} missing for {target:?}");
             }

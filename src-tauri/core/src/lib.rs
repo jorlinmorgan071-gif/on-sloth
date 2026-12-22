@@ -7,6 +7,7 @@
 //! * [`rng`] — a small deterministic PRNG (no external deps, seedable tests),
 //! * [`chunking`] — the large-document engine: overlapping semantic chunks,
 //! * [`cadence`] — human typing cadence planning (bursts, pauses, self-corrections),
+//! * [`format`] — markdown → native formatting plans (headings, bullets, slides),
 //! * [`mousepath`] — natural mouse motion planning (bezier arcs + easing),
 //! * [`style`] — voice styles, style fingerprints and the local humanizer fallback,
 //! * [`session`] — loop-mode/timer decision logic for session choreography,
@@ -22,6 +23,7 @@ pub mod cadence;
 pub mod checkpoints;
 pub mod chunking;
 pub mod excel;
+pub mod format;
 pub mod mousepath;
 pub mod prompts;
 pub mod providers;
