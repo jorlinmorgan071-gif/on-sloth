@@ -43,6 +43,11 @@ export interface SessionConfig {
   voiceStyle: VoiceStyle;
   durationSecs: number | null;
   styleSample: string | null;
+  /**
+   * Occasional human slip-ups (typed wrong, corrected live with backspaces).
+   * Off by default — flawless typing unless deliberately switched on.
+   */
+  humanSlips: boolean;
 }
 
 export interface AnalysisOutcome {
@@ -137,6 +142,25 @@ export interface AppSettings {
   provider: ProviderConfig | null;
   theme: string;
   lastVoiceProfile: string | null;
+  /** Occasional human slip-ups during live typing (null = default false). */
+  typingSlips?: boolean | null;
+  /** Window behavior when a session ends: "hud" | "window". */
+  afterSessionEnd?: string | null;
+}
+
+/** What a stopped session would continue with (shown before resuming). */
+export interface ResumePreview {
+  exists: boolean;
+  sessionId: string;
+  title: string;
+  targetApp: TargetApp;
+  wordsTyped: number;
+  cellsFilled: number;
+  chunkIndex: number;
+  totalChunks: number;
+  offsetInChunk: number;
+  pass: number;
+  updatedAtMs: number;
 }
 
 export interface ProviderPreset {

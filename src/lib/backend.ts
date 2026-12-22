@@ -24,6 +24,7 @@ import type {
   ProviderConfig,
   ProviderPreset,
   ProviderRole,
+  ResumePreview,
   SessionConfig,
   SessionSummary,
   StartContentPayload,
@@ -68,6 +69,9 @@ export const testProviderConnection = (
 export const readFile = (path: string): Promise<IngestedFile> =>
   impl.readFile(path);
 
+export const ingestBytes = (name: string, base64: string): Promise<IngestedFile> =>
+  impl.ingestBytes(name, base64);
+
 export const ocrImage = (base64: string, mime: string): Promise<string> =>
   impl.ocrImage(base64, mime);
 
@@ -102,8 +106,13 @@ export const startSession = (
   content: StartContentPayload,
 ): Promise<string> => impl.startSession(config, content);
 
-export const resumeSession = (sessionId: string): Promise<string> =>
-  impl.resumeSession(sessionId);
+export const resumeSession = (
+  sessionId: string,
+  mode?: "continue" | "fresh",
+): Promise<string> => impl.resumeSession(sessionId, mode);
+
+export const getResumePreview = (sessionId: string): Promise<ResumePreview> =>
+  impl.getResumePreview(sessionId);
 
 export const pauseSession = (): Promise<void> => impl.pauseSession();
 

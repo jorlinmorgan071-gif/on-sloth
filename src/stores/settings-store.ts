@@ -36,6 +36,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   provider: null,
   theme: "dark",
   lastVoiceProfile: null,
+  typingSlips: false,
+  afterSessionEnd: "hud",
 };
 
 /** Apply the resolved theme to the document root. */

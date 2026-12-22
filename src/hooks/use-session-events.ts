@@ -8,6 +8,7 @@ import * as backend from "../lib/backend";
 import { playSound } from "../lib/sounds";
 import { bumpWords } from "../lib/usage";
 import { useChatStore } from "../stores/chat-store";
+import { useSettingsStore } from "../stores/settings-store";
 import { useSessionStore } from "../stores/session-store";
 import { useToastStore } from "../stores/toast-store";
 import { expandWindow, useUiStore } from "../stores/ui-store";
@@ -48,17 +49,23 @@ export function useSessionEvents() {
             .getState()
             .addLog("info", "Session complete — the draft is in your document.");
           playSound("session-complete");
+          // Respect the user's window preference: by default the app STAYS
+          // as the floating pill so the finished document stays visible —
+          // it no longer pops over the work.
+          const wantsWindow =
+            useSettingsStore.getState().settings.afterSessionEnd === "window";
+          if (wantsWindow && useUiStore.getState().windowMode === "hud") {
+            void expandWindow();
+          }
         }
         if (event.phase === "paused_by_user") {
           playSound("session-paused");
         }
         if (event.phase === "stopped") {
-          // A stopped session surfaces immediately: sound, toast, and the
-          // full window back so the next step is one click away.
+          // A stopped session surfaces with sound + toast, but the window
+          // NEVER pops back over the document — the whole point of stopping
+          // is to see the work. Resume from the pill; expand explicitly.
           playSound("session-paused");
-          if (useUiStore.getState().windowMode === "hud") {
-            void expandWindow();
-          }
           const detail = event.detail ?? "Progress is checkpointed.";
           useToastStore
             .getState()

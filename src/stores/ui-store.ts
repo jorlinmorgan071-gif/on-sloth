@@ -10,6 +10,7 @@ import { playSound } from "../lib/sounds";
 import { remainingWordsToday } from "../lib/usage";
 import { useChatStore } from "./chat-store";
 import { useSessionStore } from "./session-store";
+import { useSettingsStore } from "./settings-store";
 
 export type WindowMode = "window" | "hud";
 
@@ -57,12 +58,15 @@ export async function launchSession(
     return false;
   }
 
+  const { typingSlips } = useSettingsStore.getState().settings;
   const config = {
     ...session.config,
     targetApp,
     // A typed document is one clean pass; refinement loops belong to the
     // full chat flow.
     loopMode: "stop_when_complete" as const,
+    // Settings own the "human slip-ups" preference (off by default).
+    humanSlips: typingSlips ?? false,
   };
 
   try {

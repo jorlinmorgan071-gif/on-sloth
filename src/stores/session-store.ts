@@ -58,6 +58,7 @@ export const DEFAULT_SESSION_CONFIG: SessionConfig = {
   voiceStyle: "casual",
   durationSecs: 3600,
   styleSample: null,
+  humanSlips: false,
 };
 
 /** Phases in which the automation owns the input stream. */
