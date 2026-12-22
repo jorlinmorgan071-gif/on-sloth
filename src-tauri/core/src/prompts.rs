@@ -26,7 +26,7 @@ deep-sounding sayings with what actually happened; cut staged run-ups \
 (\"I'm thrilled to announce…\"); drop objections nobody raised; collapse \
 stacked qualifiers (\"could potentially\"); replace stock AI words (delve, \
 crucial, pivotal, robust, seamless, tapestry, testament, underscore) with \
-detail; end on the result instead of inflated significance; drop \", \
+detail; end on the result instead of inflated significance; drop ", \
 underscoring …\" tails; use is/has instead of serves as / boasts / features; \
 no bold as decoration, headings in sentence case; remove assistant \
 greetings, flattery, offers and sign-offs; never mention that you are an AI \
@@ -163,6 +163,70 @@ pub fn parse_analysis_reply(reply: &str) -> Option<AnalysisReply> {
     let json_candidate = extract_json_object(reply)?;
     let parsed: AnalysisReply = serde_json::from_str(&json_candidate).ok()?;
     if parsed.plan_steps.is_empty() || parsed.summary.is_empty() {
+        return None;
+    }
+    Some(parsed)
+}
+
+/// The strict-JSON reply expected from [`spreadsheet_request`]. Keys match the
+/// schema in the prompt verbatim (camelCase), formats are plain strings.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpreadsheetReply {
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub columns: Vec<ReplyColumn>,
+    #[serde(default)]
+    pub rows: Vec<Vec<String>>,
+    #[serde(default)]
+    pub formulas: Vec<ReplyFormula>,
+    #[serde(default)]
+    pub autofit_columns: bool,
+    #[serde(default)]
+    pub freeze_header_row: bool,
+}
+
+/// One column spec from the model reply.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReplyColumn {
+    #[serde(default)]
+    pub header: String,
+    #[serde(default = "default_text_format")]
+    pub format: String,
+}
+
+/// One formula from the model reply.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReplyFormula {
+    #[serde(default)]
+    pub cell: String,
+    #[serde(default)]
+    pub expr: String,
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+fn default_text_format() -> String {
+    "text".into()
+}
+
+/// Leniently parse a [`SpreadsheetReply`] out of a model reply.
+pub fn parse_spreadsheet_reply(reply: &str) -> Option<SpreadsheetReply> {
+    let json_candidate = extract_json_object(reply)?;
+    let parsed: SpreadsheetReply = serde_json::from_str(&json_candidate).ok()?;
+    if parsed.columns.is_empty() || parsed.rows.is_empty() {
+        return None;
+    }
+    // Every column needs a header; rows must carry at least one value.
+    if parsed.columns.iter().any(|c| c.header.trim().is_empty())
+        || parsed
+            .rows
+            .iter()
+            .all(|r| r.iter().all(|c| c.trim().is_empty()))
+    {
         return None;
     }
     Some(parsed)

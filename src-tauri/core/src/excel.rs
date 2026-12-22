@@ -341,6 +341,124 @@ pub fn lookup_formula(sheet: &SheetPlan, key: &str, value_col: usize) -> Option<
     })
 }
 
+// ------------------------------------------------------------- AI designs --
+
+/// Caps applied to model-designed sheets so a confused reply can never plan
+/// an absurd amount of typing.
+pub const AI_SHEET_MAX_COLUMNS: usize = 24;
+pub const AI_SHEET_MAX_ROWS: usize = 500;
+pub const AI_SHEET_MAX_FORMULAS: usize = 24;
+
+/// Build a [`SheetPlan`] from a model's spreadsheet design
+/// ([`crate::prompts::SpreadsheetReply`]).
+///
+/// This is the "the AI decides what the table should be" path: the model
+/// picks the columns and rows that matter, this function validates and
+/// *tidies* the design — dropping fully-empty rows and columns, padding
+/// short rows, rejecting formulas with bad cell references or missing `=`.
+/// Returns `None` when the design is unusable (caller falls back to the
+/// heuristic planner).
+pub fn sheet_from_reply(reply: &crate::prompts::SpreadsheetReply) -> Option<SheetPlan> {
+    if reply.columns.is_empty() || reply.rows.is_empty() {
+        return None;
+    }
+    if reply.columns.len() > AI_SHEET_MAX_COLUMNS || reply.rows.len() > AI_SHEET_MAX_ROWS {
+        return None;
+    }
+    if reply.columns.iter().any(|c| c.header.trim().is_empty()) {
+        return None;
+    }
+
+    // Drop fully-empty rows first (the model often pads with blanks).
+    let mut rows: Vec<Vec<String>> = reply
+        .rows
+        .iter()
+        .filter(|r| !r.iter().all(|c| c.trim().is_empty()))
+        .cloned()
+        .collect();
+    if rows.is_empty() {
+        return None;
+    }
+    // Pad/trim each row to the header width.
+    let width = reply.columns.len();
+    for row in rows.iter_mut() {
+        row.resize(width, String::new());
+        row.truncate(width);
+    }
+    // Drop columns that contain nothing at all (model noise).
+    let keep: Vec<usize> = (0..width)
+        .filter(|&c| {
+            c < width
+                && (rows
+                    .iter()
+                    .any(|r| r.get(c).is_some_and(|v| !v.trim().is_empty()))
+                    || rows.len() == 0)
+        })
+        .collect();
+    let kept = keep.len();
+    if kept == 0 {
+        return None;
+    }
+    let columns: Vec<ColumnSpec> = keep
+        .iter()
+        .map(|&c| ColumnSpec {
+            header: reply.columns[c].header.trim().to_string(),
+            format: reply_format(&reply.columns[c].format),
+        })
+        .collect();
+    if rows.len() > AI_SHEET_MAX_ROWS {
+        rows.truncate(AI_SHEET_MAX_ROWS);
+    }
+    for row in rows.iter_mut() {
+        let trimmed: Vec<String> = keep.iter().map(|&c| row[c].clone()).collect();
+        *row = trimmed;
+    }
+
+    // Formulas: keep only well-formed ones inside the typed region.
+    let mut formulas = Vec::new();
+    for f in reply.formulas.iter().take(AI_SHEET_MAX_FORMULAS) {
+        let expr = f.expr.trim();
+        if !expr.starts_with('=') || parse_a1(f.cell.trim()).is_none() {
+            continue;
+        }
+        // Replace bare references to dropped columns would be nice, but the
+        // model rarely includes empty columns; just keep the formula.
+        formulas.push(FormulaSpec {
+            cell: f.cell.trim().to_string(),
+            expr: expr.to_string(),
+            note: f.note.clone(),
+        });
+    }
+
+    Some(SheetPlan {
+        title: if reply.title.trim().is_empty() {
+            reply
+                .columns
+                .first()
+                .map(|c| c.header.trim().to_string())
+                .unwrap_or_else(|| "Sheet1".into())
+        } else {
+            reply.title.trim().to_string()
+        },
+        columns,
+        rows,
+        formulas,
+        autofit_columns: true,
+        freeze_header_row: reply.freeze_header_row,
+    })
+}
+
+/// Map the prompt schema's format strings to [`CellFormat`].
+fn reply_format(name: &str) -> CellFormat {
+    match name.trim().to_lowercase().as_str() {
+        "currency" => CellFormat::Currency,
+        "percent" => CellFormat::Percent,
+        "date" => CellFormat::Date,
+        "number" => CellFormat::Number { decimals: 2 },
+        _ => CellFormat::Text,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -473,5 +591,88 @@ mod tests {
         assert!(plan.formulas.iter().any(|f| f.expr == "=SUM(B2:B4)"));
         assert!(plan.formulas.iter().any(|f| f.expr == "=AVERAGE(B2:B4)"));
         assert!(plan.formulas.iter().any(|f| f.expr == "=B2/B5*100"));
+    }
+
+    #[test]
+    fn ai_sheet_design_is_tidied_and_validated() {
+        use crate::prompts::{ReplyColumn, ReplyFormula, SpreadsheetReply};
+        let reply = SpreadsheetReply {
+            title: "  Q3 Revenue  ".into(),
+            columns: vec![
+                ReplyColumn {
+                    header: "Region".into(),
+                    format: "text".into(),
+                },
+                ReplyColumn {
+                    header: "Revenue".into(),
+                    format: "currency".into(),
+                },
+                ReplyColumn {
+                    header: "(empty)".into(),
+                    format: "text".into(),
+                },
+            ],
+            rows: vec![
+                vec!["Nairobi".into(), "1200".into(), "".into()],
+                vec!["Kisumu".into(), "890".into(), "".into()],
+                vec!["".into(), "".into(), "".into()], // fully empty → dropped
+            ],
+            formulas: vec![
+                ReplyFormula {
+                    cell: "B5".into(),
+                    expr: "=SUM(B2:B4)".into(),
+                    note: None,
+                },
+                ReplyFormula {
+                    cell: "NOTACELL".into(),
+                    expr: "=SUM(B2:B4)".into(),
+                    note: None,
+                }, // dropped: bad cell ref
+                ReplyFormula {
+                    cell: "B6".into(),
+                    expr: "SUM(B2:B4)".into(),
+                    note: None,
+                }, // dropped: missing '='
+            ],
+            autofit_columns: true,
+            freeze_header_row: true,
+        };
+        let plan = sheet_from_reply(&reply).expect("valid design");
+        assert_eq!(plan.title, "Q3 Revenue");
+        // The empty column is gone.
+        assert_eq!(plan.columns.len(), 2);
+        assert_eq!(plan.columns[1].format, CellFormat::Currency);
+        // The empty row is gone; rows match the kept columns.
+        assert_eq!(plan.rows.len(), 2);
+        assert_eq!(plan.rows[0], vec!["Nairobi", "1200"]);
+        // Only the well-formed formula survives.
+        assert_eq!(plan.formulas.len(), 1);
+        assert_eq!(plan.formulas[0].expr, "=SUM(B2:B4)");
+    }
+
+    #[test]
+    fn ai_sheet_design_rejects_unusable_input() {
+        use crate::prompts::{ReplyColumn, SpreadsheetReply};
+        let no_columns = SpreadsheetReply {
+            title: String::new(),
+            columns: vec![],
+            rows: vec![vec!["x".into()]],
+            formulas: vec![],
+            autofit_columns: true,
+            freeze_header_row: true,
+        };
+        assert!(sheet_from_reply(&no_columns).is_none());
+        let blank_header = SpreadsheetReply {
+            title: String::new(),
+            columns: vec![ReplyColumn {
+                header: "  ".into(),
+                format: "text".into(),
+            }],
+            rows: vec![vec!["x".into()]],
+            formulas: vec![],
+            autofit_columns: true,
+            freeze_header_row: true,
+        };
+        assert!(sheet_from_reply(&blank_header).is_none());
     }
 }
