@@ -18,6 +18,8 @@ pub mod keychain;
 pub mod session;
 pub mod state;
 pub mod types;
+pub mod winfocus;
+pub mod wocr;
 
 use state::AppState;
 use tauri::Manager;
@@ -42,11 +44,13 @@ pub fn run() {
             commands::complete_text,
             // Ingestion & analysis
             commands::read_file,
+            commands::ingest_bytes,
             commands::ocr_image,
             commands::analyze_content,
             // Session control
             commands::start_session,
             commands::resume_session,
+            commands::get_resume_preview,
             commands::pause_session,
             commands::resume_session_input,
             commands::stop_session,
