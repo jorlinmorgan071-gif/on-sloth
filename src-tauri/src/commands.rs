@@ -7,8 +7,10 @@ use crate::keychain;
 use crate::session::{run_session, SessionContent, SessionControl, SessionHandle};
 use crate::state::AppState;
 use crate::types::{
-    AppSettings, ConnectionTestResult, IngestedFile, IngestedKind, StartContentPayload,
+    AppSettings, ConnectionTestResult, IngestedFile, IngestedKind, ResumePreview,
+    StartContentPayload,
 };
+use crate::wocr;
 use ghosttype_core::chunking::{split_document, DEFAULT_CHUNK_WORDS, DEFAULT_OVERLAP_WORDS};
 use ghosttype_core::providers::client::Client as ProviderClient;
 use ghosttype_core::providers::payload::ChatRequest;
@@ -127,6 +129,83 @@ pub async fn read_file(path: String) -> Result<IngestedFile, String> {
         .map_err(|e| e.to_string())?
 }
 
+/// Ingest a file the frontend already read into memory (dropzone-safe).
+///
+/// Browser drop events don't always expose on-disk paths (Tauri v2 changed
+/// this), which used to make attached photos silently fail. The frontend now
+/// reads the bytes itself and hands them over; this command ingests from a
+/// base64 blob — text, PDF (staged through a temp file) and images all work.
+#[tauri::command]
+pub async fn ingest_bytes(name: String, base64_data: String) -> Result<IngestedFile, String> {
+    tauri::async_runtime::spawn_blocking(move || ingest_bytes_sync(&name, &base64_data))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn ingest_bytes_sync(name: &str, base64_data: &str) -> Result<IngestedFile, String> {
+    use base64::Engine as _;
+    let decoded = base64::engine::general_purpose::STANDARD
+        .decode(base64_data.trim())
+        .map_err(|e| format!("{name} could not be decoded: {e}"))?;
+    if decoded.len() > 25 * 1024 * 1024 {
+        return Err(format!("{name} is too large (max 25 MB)."));
+    }
+    let ext = std::path::Path::new(name)
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    let size_bytes = decoded.len() as u64;
+    match ext.as_str() {
+        "txt" | "md" | "markdown" | "log" | "csv" | "tsv" | "json" => Ok(IngestedFile {
+            name: name.to_string(),
+            kind: IngestedKind::Text,
+            size_bytes,
+            text: Some(String::from_utf8_lossy(&decoded).to_string()),
+            image_base64: None,
+            mime: Some("text/plain".into()),
+        }),
+        "pdf" => {
+            let temp = std::env::temp_dir().join(format!(
+                "ghosttype-pdf-{}-{now}.pdf",
+                std::process::id(),
+                now = now_ms()
+            ));
+            std::fs::write(&temp, &decoded).map_err(|e| format!("could not stage {name}: {e}"))?;
+            let extracted = pdf_extract::extract_text(&temp);
+            let _ = std::fs::remove_file(&temp);
+            let text = extracted.map_err(|e| format!("could not extract text from {name}: {e}"))?;
+            Ok(IngestedFile {
+                name: name.to_string(),
+                kind: IngestedKind::Pdf,
+                size_bytes,
+                text: Some(text),
+                image_base64: None,
+                mime: Some("application/pdf".into()),
+            })
+        }
+        "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" => {
+            let mime = match ext.as_str() {
+                "png" => "image/png",
+                "jpg" | "jpeg" => "image/jpeg",
+                "webp" => "image/webp",
+                "gif" => "image/gif",
+                _ => "image/bmp",
+            };
+            Ok(IngestedFile {
+                name: name.to_string(),
+                kind: IngestedKind::Image,
+                size_bytes,
+                text: None,
+                image_base64: Some(base64_data.trim().to_string()),
+                mime: Some(mime.into()),
+            })
+        }
+        other => Err(format!(
+            "Unsupported file type .{other}. Use text, markdown, PDF or an image."
+        )),
+    }
+}
+
 fn ingest_file(path: &str) -> Result<IngestedFile, String> {
     let p = std::path::Path::new(path);
     let name = p
@@ -199,7 +278,40 @@ pub async fn ocr_image(
     mime: String,
     state: State<'_, AppState>,
 ) -> Result<String, String> {
-    let (provider, key) = provider_with_key(&state)?;
+    // 1. Local OCR first: Windows 10 ships a full OCR engine, so image
+    //    reading works offline, without any API key. Photos and screenshots
+    //    are read the moment they are attached.
+    use base64::Engine as _;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(base64_data.trim())
+        .map_err(|e| format!("the image data is invalid: {e}"))?;
+    let local_attempt = tauri::async_runtime::spawn_blocking(move || wocr::ocr_bytes(&bytes)).await;
+    match local_attempt {
+        Ok(Ok(text)) if !text.trim().is_empty() => return Ok(text),
+        Ok(Err(local_err)) => {
+            // 2. Fall back to the configured vision provider.
+            match ocr_via_provider(base64_data, mime, &state).await {
+                Ok(text) => Ok(text),
+                Err(None) => Err(local_err),
+                Err(Some(provider_err)) => Err(format!(
+                    "{local_err} (Provider OCR also failed: {provider_err}.)"
+                )),
+            }
+        }
+        Ok(Ok(_)) => Err("No text was found in that image.".into()),
+        Err(join_err) => Err(format!("the OCR task failed: {join_err}")),
+    }
+}
+
+async fn ocr_via_provider(
+    base64_data: String,
+    mime: String,
+    state: &State<'_, AppState>,
+) -> Result<String, Option<String>> {
+    let Ok((provider, key)) = provider_with_key(state) else {
+        // No provider configured — pass the local error through untouched.
+        return Err(None);
+    };
     tauri::async_runtime::spawn_blocking(move || {
         let client = ProviderClient::new();
         let mut request = ghosttype_core::prompts::ocr_request();
@@ -210,7 +322,8 @@ pub async fn ocr_image(
             .map_err(|e| e.to_string())
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| Some(e.to_string()))?
+    .map_err(|e| Some(e))
 }
 
 fn provider_with_key(state: &State<AppState>) -> Result<(ProviderConfig, String), String> {
@@ -219,8 +332,8 @@ fn provider_with_key(state: &State<AppState>) -> Result<(ProviderConfig, String)
     drop(db);
     let Some(provider) = settings.provider else {
         return Err(
-            "Connect an AI provider with vision support in Settings to read images. \
-(Local mode can't OCR.)"
+            "Connect an AI provider with vision support in Settings to read images with a model. \
+(Local OCR runs first on Windows.)"
                 .into(),
         );
     };
@@ -415,8 +528,68 @@ pub async fn start_session(
     state: State<'_, AppState>,
     app: AppHandle,
 ) -> Result<String, String> {
-    let content = build_session_content(&config, &content)?;
+    let content = build_session_content_with_ai(&config, &content, &state).await?;
     spawn_session(config, content, state, app, None).await
+}
+
+/// Build the session content, letting the configured AI *design* the
+/// spreadsheet for Excel targets (the right columns, the right rows, the
+/// unnecessary parts removed). Falls back to the deterministic planner
+/// offline, on provider failure, or when the design doesn't validate.
+pub async fn build_session_content_with_ai(
+    config: &SessionConfig,
+    payload: &StartContentPayload,
+    state: &State<'_, AppState>,
+) -> Result<SessionContent, String> {
+    if config.target_app == TargetApp::Excel {
+        let provider_and_key = {
+            let db = state.db.lock().unwrap();
+            let settings = load_settings(&db);
+            settings.provider.map(|p| {
+                let key = keychain::get_api_key(p.id.as_str()).ok().flatten();
+                (p, key)
+            })
+        };
+        if let Some((provider, Some(key))) = provider_and_key {
+            let source = payload.source_text.clone();
+            let designed = tauri::async_runtime::spawn_blocking(move || {
+                let client = ProviderClient::new();
+                let request = ghosttype_core::prompts::spreadsheet_request(&source);
+                client
+                    .send(&provider, &key, Role::Spreadsheet, &request)
+                    .and_then(|reply| {
+                        ghosttype_core::prompts::parse_spreadsheet_reply(&reply)
+                            .ok_or_else(|| "unparseable spreadsheet design".to_string())
+                    })
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+            if let Ok(reply) = designed {
+                if let Some(plan) = ghosttype_core::excel::sheet_from_reply(&reply) {
+                    let title = derive_title(payload);
+                    return Ok(SessionContent {
+                        title,
+                        chunks: Vec::new(),
+                        sheet_plan: Some(plan),
+                    });
+                }
+            }
+        }
+    }
+    Ok(build_session_content(config, payload)?)
+}
+
+fn derive_title(payload: &StartContentPayload) -> String {
+    let source = payload.source_text.trim();
+    if payload.title.trim().is_empty() {
+        source
+            .split_whitespace()
+            .take(6)
+            .collect::<Vec<_>>()
+            .join(" ")
+    } else {
+        payload.title.trim().to_string()
+    }
 }
 
 /// Derive the real session content from raw source text: overlapping chunks
@@ -455,9 +628,55 @@ pub fn build_session_content(
     }
 }
 
+/// What a stopped session would continue with — shown to the user BEFORE
+/// anything resumes, so the human always has the final say.
+#[tauri::command]
+pub fn get_resume_preview(
+    session_id: String,
+    state: State<AppState>,
+) -> Result<ResumePreview, String> {
+    let db = state.db.lock().unwrap();
+    let Some(cp) = db
+        .load_checkpoint(&session_id)
+        .map_err(|e| format!("could not load the checkpoint: {e}"))?
+    else {
+        return Ok(ResumePreview {
+            exists: false,
+            session_id,
+            title: String::new(),
+            target_app: ghosttype_core::types::TargetApp::Word,
+            words_typed: 0,
+            cells_filled: 0,
+            chunk_index: 0,
+            total_chunks: 0,
+            offset_in_chunk: 0,
+            pass: 0,
+            updated_at_ms: 0,
+        });
+    };
+    Ok(ResumePreview {
+        exists: true,
+        session_id: cp.session_id.clone(),
+        title: cp
+            .content
+            .as_ref()
+            .map(|c| c.title.clone())
+            .unwrap_or_default(),
+        target_app: cp.config.target_app,
+        words_typed: cp.words_typed,
+        cells_filled: cp.cells_filled,
+        chunk_index: cp.chunk_index,
+        total_chunks: cp.total_chunks,
+        offset_in_chunk: cp.offset_in_chunk,
+        pass: cp.pass,
+        updated_at_ms: cp.updated_at_ms,
+    })
+}
+
 #[tauri::command]
 pub async fn resume_session(
     session_id: String,
+    mode: Option<String>,
     state: State<'_, AppState>,
     app: AppHandle,
 ) -> Result<String, String> {
@@ -480,7 +699,11 @@ pub async fn resume_session(
         };
         (cp.config.clone(), content, cp)
     };
-    spawn_session(config, content, state, app, Some(checkpoint)).await
+    // "fresh" = start the same content over on a brand-new blank document;
+    // anything else (the default) continues from the checkpoint.
+    let fresh_copy = mode.as_deref() == Some("fresh");
+    let resume_from = if fresh_copy { None } else { Some(checkpoint) };
+    spawn_session(config, content, state, app, resume_from).await
 }
 
 async fn spawn_session(
