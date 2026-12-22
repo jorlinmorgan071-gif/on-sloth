@@ -26,7 +26,7 @@ deep-sounding sayings with what actually happened; cut staged run-ups \
 (\"I'm thrilled to announce…\"); drop objections nobody raised; collapse \
 stacked qualifiers (\"could potentially\"); replace stock AI words (delve, \
 crucial, pivotal, robust, seamless, tapestry, testament, underscore) with \
-detail; end on the result instead of inflated significance; drop ", \
+detail; end on the result instead of inflated significance; drop \", \
 underscoring …\" tails; use is/has instead of serves as / boasts / features; \
 no bold as decoration, headings in sentence case; remove assistant \
 greetings, flattery, offers and sign-offs; never mention that you are an AI \

@@ -231,8 +231,7 @@ fn parse_target_app(raw: &str) -> TargetApp {
 }
 
 fn parse_status(raw: &str) -> SessionPhase {
-    serde_json::from_str(&format!("\"{raw}\""))
-        .unwrap_or(SessionPhase::Stopped)
+    serde_json::from_str(&format!("\"{raw}\"")).unwrap_or(SessionPhase::Stopped)
 }
 
 #[cfg(test)]
