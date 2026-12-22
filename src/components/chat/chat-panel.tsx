@@ -48,6 +48,18 @@ The forest is louder, faster, and hungrier than the sloth, yet the sloth
 outlasts it all. It reminds us that doing the work calmly, at a human pace,
 is not a weakness. It is a strategy.`;
 
+/** Read a File as base64 (no on-disk path needed). */
+async function fileToBase64(file: File): Promise<string> {
+  const buffer = await file.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  const CHUNK = 0x8000; // avoid call-stack limits on large files
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+  }
+  return btoa(binary);
+}
+
 export function ChatPanel({ onStartSession }: ChatPanelProps) {
   const messages = useChatStore((s) => s.messages);
   const analyzing = useChatStore((s) => s.analyzing);
@@ -116,9 +128,12 @@ export function ChatPanel({ onStartSession }: ChatPanelProps) {
   const handleFilePicked = useCallback(
     async (file: File) => {
       if (analyzing) return;
+      const isImage =
+        file.type.startsWith("image/") ||
+        /\.(png|jpe?g|webp|gif|bmp)$/i.test(file.name);
       chat.addFile({
         name: file.name,
-        kind: file.type.startsWith("image/")
+        kind: isImage
           ? "image"
           : file.type === "application/pdf" || /\.pdf$/i.test(file.name)
             ? "pdf"
@@ -127,17 +142,16 @@ export function ChatPanel({ onStartSession }: ChatPanelProps) {
       });
       chat.setAnalyzing(true);
       try {
-        // In the Tauri webview, dropped files expose their on-disk path.
-        const path = (file as File & { path?: string }).path;
-        if (!path) {
-          throw new Error(
-            "This file's path isn't reachable — paste its text instead.",
-          );
-        }
-        const ingested = await backend.readFile(path);
+        // Read the file's bytes right here in the webview and hand them to
+        // the backend. Dropped files no longer depend on on-disk paths
+        // (which made photos fail on real machines) — text, PDFs and images
+        // all travel the same route.
+        const base64 = await fileToBase64(file);
+        const ingested = await backend.ingestBytes(file.name, base64);
         let text = ingested.text ?? "";
         if (ingested.kind === "image" && ingested.imageBase64 && ingested.mime) {
-          // Images go through the configured vision model (OCR).
+          // Images are read with local Windows OCR first, then the
+          // configured vision provider.
           text = await backend.ocrImage(ingested.imageBase64, ingested.mime);
         }
         if (!text.trim()) {

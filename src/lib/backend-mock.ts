@@ -21,6 +21,7 @@ import type {
   ProviderPreset,
   ProviderRole,
   SessionConfig,
+  ResumePreview,
   SessionSummary,
   StartContentPayload,
   StatusEvent,
@@ -312,8 +313,36 @@ export const mockBackend = {
       ),
     ),
 
+  ingestBytes: (name: string, base64: string): Promise<IngestedFile> => {
+    // Browser preview: decode whatever the dropzone read into memory.
+    const bytes = (() => {
+      try {
+        const bin = atob(base64);
+        const arr = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i += 1) arr[i] = bin.charCodeAt(i);
+        return arr;
+      } catch {
+        return new Uint8Array();
+      }
+    })();
+    const ext = name.toLowerCase().split(".").pop() ?? "";
+    const isImage = ["png", "jpg", "jpeg", "webp", "gif", "bmp"].includes(ext);
+    return Promise.resolve({
+      name,
+      kind: isImage ? "image" : ext === "pdf" ? "pdf" : "text",
+      sizeBytes: bytes.length,
+      text: isImage ? null : new TextDecoder().decode(bytes),
+      imageBase64: isImage ? base64 : null,
+      mime: isImage ? "image/png" : "text/plain",
+    });
+  },
+
   ocrImage: (_base64: string, _mime: string): Promise<string> =>
-    Promise.reject(new Error("OCR needs the desktop app's vision pipeline.")),
+    Promise.resolve(
+      "[Browser preview: the desktop app reads image text with Windows OCR " +
+        "or your connected vision provider. This simulated note stands in " +
+        "for the extracted text.]",
+    ),
 
   analyzeContent: (text: string): Promise<AnalysisOutcome> => {
     const words = wordsOf(text);
@@ -349,7 +378,22 @@ export const mockBackend = {
   startSession: (config: SessionConfig, content: StartContentPayload) =>
     Promise.resolve(startSim(config, content)),
 
-  resumeSession: (sessionId: string): Promise<string> => {
+  getResumePreview: (sessionId: string): Promise<ResumePreview> =>
+    Promise.resolve({
+      exists: false,
+      sessionId,
+      title: "",
+      targetApp: "word",
+      wordsTyped: 0,
+      cellsFilled: 0,
+      chunkIndex: 0,
+      totalChunks: 0,
+      offsetInChunk: 0,
+      pass: 0,
+      updatedAtMs: 0,
+    }),
+
+  resumeSession: (sessionId: string, _mode?: "continue" | "fresh"): Promise<string> => {
     const past = readJson<SessionSummary[]>(KEY_HISTORY, []).find(
       (h) => h.id === sessionId,
     );
@@ -357,6 +401,7 @@ export const mockBackend = {
       startSim(
         {
           targetApp: past?.targetApp ?? "word",
+          humanSlips: false,
           loopMode: "stop_when_complete",
           speedGear: "fast_forward",
           voiceStyle: "casual",

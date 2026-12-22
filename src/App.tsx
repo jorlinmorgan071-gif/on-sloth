@@ -16,6 +16,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { MessageCircle, Zap, FileText } from "lucide-react";
 import { TooltipProvider } from "@radix-ui/react-tooltip";
 import * as backend from "./lib/backend";
+import type { ResumePreview } from "./types";
 import { EASE_PREMIUM, SPRING_PANEL } from "./lib/motion";
 import { useSessionEvents } from "./hooks/use-session-events";
 import { useChatStore } from "./stores/chat-store";
@@ -30,6 +31,14 @@ import { StudioPanel } from "./components/studio/StudioPanel";
 import { HudBar } from "./components/hud/hud-bar";
 import { Toaster } from "./components/ui/toaster";
 import { Badge } from "./components/ui/badge";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "./components/ui/dialog";
 import { cn } from "./lib/utils";
 
 const SettingsDrawer = lazy(() =>
@@ -55,8 +64,6 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const reduced = useReducedMotion();
 
-  const running = useSessionStore((s) => s.running);
-  const phase = useSessionStore((s) => s.phase);
   const view = useWorkspaceStore((s) => s.view);
   const setView = useWorkspaceStore((s) => s.setView);
   const actionsOpen = useWorkspaceStore((s) => s.actionsOpen);
@@ -73,38 +80,58 @@ export default function App() {
     void useSettingsStore.getState().load();
   }, []);
 
-  // When the session ends while in HUD mode, gently restore the full window.
-  useEffect(() => {
-    if (mode === "hud" && !running) {
-      const finished =
-        phase === "complete" || phase === "stopped" || phase === "failed";
-      if (!finished) return;
-      const timer = window.setTimeout(() => {
-        void expandWindow();
-      }, 2600);
-      return () => window.clearTimeout(timer);
-    }
-  }, [mode, running, phase]);
-
   const startSession = useCallback(async () => {
     const session = useSessionStore.getState();
     if (!session.content) return;
     await launchSession(session.content, session.config.targetApp);
   }, []);
 
+  const [resumeChoice, setResumeChoice] = useState<ResumePreview | null>(null);
+
   const resumePastSession = useCallback(async (sessionId: string) => {
     const chat = useChatStore.getState();
     try {
-      const id = await backend.resumeSession(sessionId);
-      useSessionStore.getState().setActiveSession(id);
-      chat.addLog("info", "Resumed from the saved checkpoint — continuing where we froze.");
-      await enterHud();
+      const preview = await backend.getResumePreview(sessionId);
+      if (preview.exists) {
+        // Show what will happen BEFORE anything types: the user decides.
+        setResumeChoice(preview);
+      } else {
+        const id = await backend.resumeSession(sessionId);
+        useSessionStore.getState().setActiveSession(id);
+        chat.addLog("info", "Resumed from the saved checkpoint — continuing where we froze.");
+        await enterHud();
+      }
     } catch (error) {
       chat.addError(
         error instanceof Error ? error.message : "Could not resume that session.",
       );
     }
   }, []);
+
+  const confirmResume = useCallback(
+    async (mode: "continue" | "fresh") => {
+      const preview = resumeChoice;
+      if (!preview) return;
+      setResumeChoice(null);
+      const chat = useChatStore.getState();
+      try {
+        const id = await backend.resumeSession(preview.sessionId, mode);
+        useSessionStore.getState().setActiveSession(id);
+        chat.addLog(
+          "info",
+          mode === "fresh"
+            ? "Fresh copy started on a new blank document."
+            : "Resumed from the checkpoint — continuing in the same document, right where it stopped.",
+        );
+        await enterHud();
+      } catch (error) {
+        chat.addError(
+          error instanceof Error ? error.message : "Could not resume that session.",
+        );
+      }
+    },
+    [resumeChoice],
+  );
 
   const morph = reduced
     ? { duration: 0.15, ease: "easeOut" as const }
@@ -220,6 +247,14 @@ export default function App() {
         )}
       </AnimatePresence>
 
+      {resumeChoice && (
+        <ResumeChoiceDialog
+          preview={resumeChoice}
+          onCancel={() => setResumeChoice(null)}
+          onConfirm={(mode) => void confirmResume(mode)}
+        />
+      )}
+
       {settingsOpen && (
         <Suspense fallback={null}>
           <SettingsDrawer open={settingsOpen} onOpenChange={setSettingsOpen} />
@@ -233,5 +268,73 @@ export default function App() {
 
       <Toaster />
     </TooltipProvider>
+  );
+}
+
+
+interface ResumeChoiceDialogProps {
+  preview: ResumePreview;
+  onCancel: () => void;
+  onConfirm: (mode: "continue" | "fresh") => void;
+}
+
+/** The human always has the final say: see the plan, then choose. */
+function ResumeChoiceDialog({ preview, onCancel, onConfirm }: ResumeChoiceDialogProps) {
+  const app =
+    preview.targetApp === "excel"
+      ? "Excel"
+      : preview.targetApp === "powerpoint"
+        ? "PowerPoint"
+        : "Word";
+  const progress =
+    preview.totalChunks > 0
+      ? Math.min(100, Math.round((preview.chunkIndex / preview.totalChunks) * 100))
+      : 0;
+  return (
+    <Dialog open onOpenChange={(open) => !open && onCancel()}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Resume &ldquo;{preview.title || "the draft"}&rdquo;?</DialogTitle>
+          <DialogDescription>
+            {preview.wordsTyped > 0 || preview.cellsFilled > 0
+              ? `${app} · ${preview.wordsTyped.toLocaleString()} words typed${
+                  preview.cellsFilled > 0
+                    ? ` · ${preview.cellsFilled.toLocaleString()} cells filled`
+                    : ""
+                } · ${progress}% of the content done. Continuing attaches to the SAME document — nothing is retyped, nothing is opened twice.`
+              : `A ${app} session checkpoint. Continuing attaches to the document that is already open.`}
+          </DialogDescription>
+        </DialogHeader>
+        <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-glass">
+          <div
+            className="h-full rounded-full bg-gradient-to-r from-primary to-accent transition-all"
+            style={{ width: `${Math.max(4, progress)}%` }}
+          />
+        </div>
+        <DialogFooter className="mt-2 flex-col gap-2 sm:flex-col">
+          <button
+            type="button"
+            onClick={() => onConfirm("continue")}
+            className="btn-glass w-full cursor-pointer rounded-xl px-4 py-2.5 text-sm font-semibold text-foreground transition-transform active:scale-[0.98]"
+          >
+            Continue in the same document
+          </button>
+          <button
+            type="button"
+            onClick={() => onConfirm("fresh")}
+            className="w-full cursor-pointer rounded-xl px-4 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-glass hover:text-foreground"
+          >
+            Start over on a new blank document
+          </button>
+          <button
+            type="button"
+            onClick={onCancel}
+            className="w-full cursor-pointer rounded-xl px-4 py-2 text-xs text-muted-foreground/80 transition-colors hover:text-foreground"
+          >
+            Not now
+          </button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
